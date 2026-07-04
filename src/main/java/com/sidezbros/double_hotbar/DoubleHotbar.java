@@ -43,8 +43,8 @@ public class DoubleHotbar implements ClientModInitializer {
     // --- 新增 ---
     private boolean ctrlWhenRPressed = false;  // 记录按下 R 时是否按着 Ctrl
 
-    public static final Identifier WOOSH_SOUND_ID = Identifier.of("double_hotbar", "woosh");
-    private static final KeyBinding.Category KEYBIND_CATEGORY = KeyBinding.Category.create(Identifier.of("double_hotbar", "keybinds"));
+    public static final Identifier WOOSH_SOUND_ID = new Identifier("double_hotbar", "woosh");
+    private static final String KEYBIND_CATEGORY = "key.categories.double_hotbar";
     public static SoundEvent WOOSH_SOUND_EVENT = SoundEvent.of(WOOSH_SOUND_ID);
 
     @Override
@@ -118,11 +118,11 @@ public class DoubleHotbar implements ClientModInitializer {
                 // 双击数字键（四行模式用 swapSlotWithRowBelow）
                 handleQuadHotbarKeybinds(client);
                 //if (client.player != null) {
-                //    client.player.getInventory().setSelectedSlot(extendedHotbarSlot % 9);
+                //    client.player.getInventory().selectedSlot = (extendedHotbarSlot % 9);
                 //}
                 // 同步外部 selectedSlot 变化（服务器/其他模组）
                 if (client.player != null) {
-                    int realSlot = client.player.getInventory().getSelectedSlot();
+                    int realSlot = client.player.getInventory().selectedSlot;
                     int expectedSlot = extendedHotbarSlot % 9;
                     if (realSlot != expectedSlot) {
                         // 外部修改了选中栏，更新虚拟槽位（保持当前左右侧不变，不触发交换）
@@ -138,7 +138,7 @@ public class DoubleHotbar implements ClientModInitializer {
                             timer[9] = Instant.now().toEpochMilli();
                         } else {
                             if (Instant.now().toEpochMilli() - timer[9] < DHModConfig.INSTANCE.holdTime) {
-                                this.swapStack(client.player, !DHModConfig.INSTANCE.holdToSwapBar, client.player.getInventory().getSelectedSlot());
+                                this.swapStack(client.player, !DHModConfig.INSTANCE.holdToSwapBar, client.player.getInventory().selectedSlot);
                             } else {
                                 this.alreadySwapped = false;
                             }
@@ -146,7 +146,7 @@ public class DoubleHotbar implements ClientModInitializer {
                     }
                     if (!this.alreadySwapped && keyBinding.isPressed()
                             && Instant.now().toEpochMilli() - timer[9] > DHModConfig.INSTANCE.holdTime) {
-                        this.swapStack(client.player, DHModConfig.INSTANCE.holdToSwapBar, client.player.getInventory().getSelectedSlot());
+                        this.swapStack(client.player, DHModConfig.INSTANCE.holdToSwapBar, client.player.getInventory().selectedSlot);
                         this.alreadySwapped = true;
                     }
                 } else {
@@ -234,7 +234,7 @@ public class DoubleHotbar implements ClientModInitializer {
 
         extendedHotbarSlot = newSlot;
         // 同步原版 selectedSlot
-        client.player.getInventory().setSelectedSlot(newSlot % 9);
+        client.player.getInventory().selectedSlot = (newSlot % 9);
     }
 
     /**
@@ -350,7 +350,7 @@ public class DoubleHotbar implements ClientModInitializer {
         }
 
         extendedHotbarSlot = targetSlot;
-        client.player.getInventory().setSelectedSlot(targetSlot % 9);
+        client.player.getInventory().selectedSlot = (targetSlot % 9);
 
         if (doubleClick) {
             swapSelectedSlotWithAbove(); // 双击额外交换

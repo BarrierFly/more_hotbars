@@ -19,6 +19,10 @@
   "text.autoconfig.double_hotbar.option.wooshVolume": "Sound Effect Volume (%)",
   "text.autoconfig.double_hotbar.option.tooltipOffset": "Tooltip Max Offset",
   "text.autoconfig.double_hotbar.option.reverseBars": "Main Hotbar On Top",
+  "text.autoconfig.double_hotbar.option.quadAnimationDurationMs": "Switch Animation Duration (ms)",
+  "text.autoconfig.double_hotbar.option.quadAnimationDurationMs.@Tooltip": "Duration of the item and frame flight animation; 0 disables it",
+  "text.autoconfig.double_hotbar.option.quadAnimationBorderTransparency": "Animation Frame Transparency (%)",
+  "text.autoconfig.double_hotbar.option.quadAnimationBorderTransparency.@Tooltip": "Transparency of the coloured frames while they move, 70 means 70% transparent",
   "text.autoconfig.double_hotbar.title": "Quad Hotbar Config",
   "text.autoconfig.double_hotbar.option.debugMode": "Debug Mode"
 }

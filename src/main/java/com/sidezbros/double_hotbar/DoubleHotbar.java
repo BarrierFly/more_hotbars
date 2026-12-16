@@ -8,6 +8,7 @@ import net.minecraft.client.network.ClientPlayerInteractionManager;
 import net.minecraft.client.option.KeyBinding;
 import net.minecraft.client.util.InputUtil;
 import net.minecraft.entity.player.PlayerEntity;
+import net.minecraft.item.ItemStack;
 import net.minecraft.registry.Registries;
 import net.minecraft.registry.Registry;
 import net.minecraft.screen.ScreenHandler;
@@ -35,6 +36,26 @@ public class DoubleHotbar implements ClientModInitializer {
     // 防快速滚动跨边界交换的计时
     private static long lastBorderSwapTime = 0;
     private static final long BORDER_SWAP_COOLDOWN = 250; // 毫秒
+
+    // 目标区域 -> 来源区域，供切换动画使用（顺序：下、右、上、左）。
+    private static final int[] ROTATE_RIGHT_SOURCES = {
+            QuadHotbarAnimation.REGION_RIGHT,
+            QuadHotbarAnimation.REGION_TOP,
+            QuadHotbarAnimation.REGION_LEFT,
+            QuadHotbarAnimation.REGION_BOTTOM
+    };
+    private static final int[] ROTATE_LEFT_SOURCES = {
+            QuadHotbarAnimation.REGION_LEFT,
+            QuadHotbarAnimation.REGION_BOTTOM,
+            QuadHotbarAnimation.REGION_RIGHT,
+            QuadHotbarAnimation.REGION_TOP
+    };
+    private static final int[] SWAP_PAIR_SOURCES = {
+            QuadHotbarAnimation.REGION_TOP,
+            QuadHotbarAnimation.REGION_LEFT,
+            QuadHotbarAnimation.REGION_BOTTOM,
+            QuadHotbarAnimation.REGION_RIGHT
+    };
 
     // --- 原模组保留字段 ---
     private static KeyBinding keyBinding;
@@ -230,6 +251,7 @@ public class DoubleHotbar implements ClientModInitializer {
         MinecraftClient client = MinecraftClient.getInstance();
         if (client.player == null || !canModifyInventory()) return;
 
+        ItemStack[][] before = QuadHotbarAnimation.snapshot(client.player);
         swapTwoEntireRows(BOTTOM_START, TOP_START);
         swapTwoEntireRows(RIGHT_START, LEFT_START);
 
@@ -243,6 +265,7 @@ public class DoubleHotbar implements ClientModInitializer {
         config.quadRightColor = left;
         config.quadLeftColor = right;
         DHModConfig.save();
+        startGroupAnimation(SWAP_PAIR_SOURCES, before);
 
         client.player.playSound(WOOSH_SOUND_EVENT, 0.01f * DHModConfig.INSTANCE.wooshVolume, 1f);
     }
@@ -251,6 +274,10 @@ public class DoubleHotbar implements ClientModInitializer {
      * 向右越过边界：右 -> 下，上 -> 右，左 -> 上，下 -> 左。
      */
     private static void rotateGroupsRight() {
+        MinecraftClient client = MinecraftClient.getInstance();
+        if (client.player == null) return;
+        ItemStack[][] before = QuadHotbarAnimation.snapshot(client.player);
+
         swapTwoEntireRows(BOTTOM_START, RIGHT_START);
         swapTwoEntireRows(LEFT_START, RIGHT_START);
         swapTwoEntireRows(TOP_START, RIGHT_START);
@@ -265,12 +292,17 @@ public class DoubleHotbar implements ClientModInitializer {
         config.quadTopColor = left;
         config.quadLeftColor = bottom;
         DHModConfig.save();
+        startGroupAnimation(ROTATE_RIGHT_SOURCES, before);
     }
 
     /**
      * 向左越过边界：上 -> 下，右 -> 上，下 -> 右，左 -> 下。
      */
     private static void rotateGroupsLeft() {
+        MinecraftClient client = MinecraftClient.getInstance();
+        if (client.player == null) return;
+        ItemStack[][] before = QuadHotbarAnimation.snapshot(client.player);
+
         swapTwoEntireRows(TOP_START, RIGHT_START);
         swapTwoEntireRows(LEFT_START, RIGHT_START);
         swapTwoEntireRows(BOTTOM_START, RIGHT_START);
@@ -285,6 +317,23 @@ public class DoubleHotbar implements ClientModInitializer {
         config.quadTopColor = right;
         config.quadRightColor = bottom;
         DHModConfig.save();
+        startGroupAnimation(ROTATE_LEFT_SOURCES, before);
+    }
+
+    /** Starts the item/frame animation after a group switch has been applied. */
+    private static void startGroupAnimation(int[] sourceByTarget, ItemStack[][] before) {
+        DHModConfig config = DHModConfig.INSTANCE;
+        QuadHotbarAnimation.startGroupSwitch(
+                sourceByTarget,
+                before,
+                new int[] {
+                        config.quadBottomColor,
+                        config.quadRightColor,
+                        config.quadTopColor,
+                        config.quadLeftColor
+                },
+                config.quadAnimationDurationMs,
+                config.quadAnimationBorderTransparency);
     }
 
     private void handleQuadHotbarKeybinds(MinecraftClient client) {
@@ -340,7 +389,17 @@ public class DoubleHotbar implements ClientModInitializer {
     private void swapSelectedSlotWithAbove() {
         MinecraftClient client = MinecraftClient.getInstance();
         if (client.player == null || !canModifyInventory()) return;
-        swapSlots(extendedHotbarSlot % 9, TOP_START + extendedHotbarSlot % 9);
+        int slot = extendedHotbarSlot % 9;
+        if (slot < 0) slot = 0;
+        ItemStack bottomStack = client.player.getInventory().getStack(slot).copy();
+        ItemStack topStack = client.player.getInventory().getStack(TOP_START + slot).copy();
+        swapSlots(slot, TOP_START + slot);
+        QuadHotbarAnimation.startSingleSlotSwap(
+                QuadHotbarAnimation.REGION_BOTTOM, slot,
+                QuadHotbarAnimation.REGION_TOP, slot,
+                bottomStack, topStack,
+                DHModConfig.INSTANCE.quadAnimationDurationMs,
+                DHModConfig.INSTANCE.quadAnimationBorderTransparency);
         client.player.playSound(WOOSH_SOUND_EVENT, 0.01f * DHModConfig.INSTANCE.wooshVolume, 1f);
     }
 

@@ -2,6 +2,7 @@ package com.sidezbros.double_hotbar.mixin;
 
 import com.sidezbros.double_hotbar.QuadHotbarLayout;
 import net.minecraft.client.MinecraftClient;
+import net.minecraft.client.font.TextRenderer;
 import net.minecraft.client.gui.DrawContext;
 import net.minecraft.client.gui.hud.ChatHud;
 import net.minecraft.client.gui.hud.ChatHudLine;
@@ -19,6 +20,10 @@ import java.util.List;
 /**
  * Moves the whole chat overlay (including its background) upwards when its
  * bottom lines would overlap any of the four quad-hotbar regions.
+ *
+ * <p>The ChatHud render signature changed in 1.21.11, so both the 1.21.9/1.21.10
+ * signature and the 1.21.11+ signature are hooked. Missing targets are ignored
+ * with {@code require = 0}.</p>
  */
 @Mixin(ChatHud.class)
 public abstract class ChatHudMixin {
@@ -30,12 +35,6 @@ public abstract class ChatHudMixin {
     private int scrolledLines;
 
     @Shadow
-    public abstract int getWidth();
-
-    @Shadow
-    public abstract double getChatScale();
-
-    @Shadow
     public abstract int getVisibleLineCount();
 
     @Unique
@@ -44,9 +43,45 @@ public abstract class ChatHudMixin {
     @Unique
     private float quad$chatShift;
 
-    @Inject(method = "render(Lnet/minecraft/client/gui/DrawContext;IIIZ)V", at = @At("HEAD"))
+    // 1.21.9 / 1.21.10: render(DrawContext, int, int, int, boolean)
+    @Inject(method = "render(Lnet/minecraft/client/gui/DrawContext;IIIZ)V", at = @At("HEAD"), require = 0)
     private void quad$shiftChat(DrawContext context, int currentTick, int mouseX, int mouseY,
                                 boolean focused, CallbackInfo ci) {
+        quad$beginShift(context);
+    }
+
+    @Inject(method = "render(Lnet/minecraft/client/gui/DrawContext;IIIZ)V", at = @At("RETURN"), require = 0)
+    private void quad$restoreChat(DrawContext context, int currentTick, int mouseX, int mouseY,
+                                  boolean focused, CallbackInfo ci) {
+        quad$endShift(context);
+    }
+
+    // 1.21.11+: render(DrawContext, TextRenderer, int, int, int, boolean, boolean)
+    // The target is already intermediary so that this jar keeps working on newer 1.21.x.
+    @Inject(method = "method_75804(Lnet/minecraft/class_332;Lnet/minecraft/class_327;IIIZZ)V",
+            at = @At("HEAD"), require = 0, remap = false)
+    private void quad$shiftChatModern(DrawContext context, TextRenderer textRenderer,
+                                      int currentTick, int mouseX, int mouseY,
+                                      boolean focused, boolean shouldInsert, CallbackInfo ci) {
+        quad$beginShift(context);
+    }
+
+    @Inject(method = "method_75804(Lnet/minecraft/class_332;Lnet/minecraft/class_327;IIIZZ)V",
+            at = @At("RETURN"), require = 0, remap = false)
+    private void quad$restoreChatModern(DrawContext context, TextRenderer textRenderer,
+                                        int currentTick, int mouseX, int mouseY,
+                                        boolean focused, boolean shouldInsert, CallbackInfo ci) {
+        quad$endShift(context);
+    }
+
+    @ModifyVariable(method = "toChatLineY", at = @At("HEAD"), argsOnly = true, require = 0)
+    private double quad$adjustChatHitY(double screenY) {
+        // The whole chat was moved upwards by quad$chatShift; offset hit-testing too.
+        return screenY + quad$chatShift;
+    }
+
+    @Unique
+    private void quad$beginShift(DrawContext context) {
         quad$chatShifted = false;
         float shift = quad$getAvoidShift();
         quad$chatShift = shift;
@@ -57,19 +92,12 @@ public abstract class ChatHudMixin {
         }
     }
 
-    @Inject(method = "render(Lnet/minecraft/client/gui/DrawContext;IIIZ)V", at = @At("RETURN"))
-    private void quad$restoreChat(DrawContext context, int currentTick, int mouseX, int mouseY,
-                                  boolean focused, CallbackInfo ci) {
+    @Unique
+    private void quad$endShift(DrawContext context) {
         if (quad$chatShifted) {
             context.getMatrices().popMatrix();
             quad$chatShifted = false;
         }
-    }
-
-    @ModifyVariable(method = "toChatLineY", at = @At("HEAD"), argsOnly = true)
-    private double quad$adjustChatHitY(double screenY) {
-        // The whole chat was moved upwards by quad$chatShift; offset hit-testing too.
-        return screenY + quad$chatShift;
     }
 
     @Unique
@@ -84,11 +112,11 @@ public abstract class ChatHudMixin {
             return 0.0f;
         }
 
-        float scale = (float) getChatScale();
+        MinecraftClient client = MinecraftClient.getInstance();
+        float scale = client.options.getChatScale().getValue().floatValue();
         if (scale <= 0.0f) {
             scale = 1.0f;
         }
-        MinecraftClient client = MinecraftClient.getInstance();
         int scaledHeight = client.getWindow().getScaledHeight();
         int base = MathHelper.floor((scaledHeight - 40) / scale);
         int lineHeight = (int) (9.0 * (client.options.getChatLineSpacing().getValue() + 1.0));
@@ -97,7 +125,7 @@ public abstract class ChatHudMixin {
         }
         float bottom = base * scale;
         float top = (base - lineCount * lineHeight) * scale;
-        int chatWidth = MathHelper.ceil(getWidth() / scale);
+        int chatWidth = MathHelper.ceil(ChatHud.getWidth(client.options.getChatWidth().getValue()) / scale);
         float right = (chatWidth + 12) * scale;
 
         return QuadHotbarLayout.getAvoidShift(0.0f, top, right, bottom);

@@ -20,7 +20,8 @@
    - 双击数字键（或 `Ctrl`(默认，可配置) + 双击）可交换该格与上方对应格的物品。  
    - 短按交换键（默认 `R`）同时交换上下两区与左右两区；四行模式下长按 `R` 及 `Ctrl`+`R` 暂时禁用。
 4. **物品组颜色** – 每个区域外圈有一层半透明颜色边框标记物品组，颜色随物品组一起旋转/互换，并保存在配置文件中。
-5. **保留原双重快捷栏全部功能** – 双行模式下的长按交换、双击窗口、音效等完全可用。
+5. **切换动画** – 滚动越界、短按 `R` 或双击数字键时，物品以匀速飞向目标格子并同步缩放；彩色边框的四个角匀速飞向新区域，飞行过程中边框透明化（默认 70%），时长默认 0.2 秒。
+6. **保留原双重快捷栏全部功能** – 双行模式下的长按交换、双击窗口、音效等完全可用。
 
 ### 布局说明
 > 　　　　上方：18–26（绿）
@@ -58,6 +59,8 @@
 - `wooshVolume` – 交换音效音量。
 - `reverseBars` – 双行模式下交换主快捷栏与额外行的上下位置。
 - `useSwapForHotbar` – 使用 `SWAP` 操作代替 `PICKUP` 进行某些交换。
+- `quadAnimationDurationMs` – 四重快捷栏切换动画时长（毫秒），默认 `200`；设为 `0` 关闭动画。
+- `quadAnimationBorderTransparency` – 动画过程中彩色边框的透明度（%），默认 `70`，即 70% 透明。
 - `quadBottomColor` / `quadRightColor` / `quadTopColor` / `quadLeftColor` – 四个物品组的颜色（`0xRRGGBB` 十进制存储）。默认依次为红、黄、绿、蓝；字段丢失或非法时只恢复对应默认色，其他有效颜色长期保留。
 
 ---
@@ -84,7 +87,8 @@ It retains **all** original Double Hotbar features while adding a new ring-shape
    - Double‑tap a number (or `Ctrl` + double‑tap) swaps that slot with the corresponding slot above.  
    - Short press of the swap key (default `R`) swaps bottom↔top and right↔left at the same time; long `R` and `Ctrl`+`R` are disabled in quad mode for now.
 4. **Group colours** – A translucent coloured frame around each region marks its item group. Colours rotate/swap with their groups and persist in the config file.
-5. **All original Double Hotbar features** – double‑bar mode, hold‑to‑swap, double‑tap window, sound effects, etc. remain functional.
+5. **Switch animation** – When scrolling across an edge, short-pressing `R` or double-tapping a number key, items fly to their target slots at constant speed while their scale changes in sync. The four corners of each coloured frame fly to the new region and the frame becomes transparent while moving (70% by default). The default duration is 0.2 s.
+6. **All original Double Hotbar features** – double‑bar mode, hold‑to‑swap, double‑tap window, sound effects, etc. remain functional.
 
 ### Layout
 
@@ -123,4 +127,6 @@ Key options:
 - `wooshVolume` – Volume of the swap sound.
 - `reverseBars` – Swap main hotbar and extra row positions in double‑bar mode.
 - `useSwapForHotbar` – Use `SWAP` instead of `PICKUP` for certain exchange.
+- `quadAnimationDurationMs` – Duration of the quad hotbar switch animation in milliseconds, default `200`; set to `0` to disable it.
+- `quadAnimationBorderTransparency` – Transparency of the coloured frames while moving (%), default `70`, meaning 70% transparent.
 - `quadBottomColor` / `quadRightColor` / `quadTopColor` / `quadLeftColor` – Colours of the four item groups (stored as decimal `0xRRGGBB`). Defaults are red, yellow, green and blue; only a missing/invalid field is reset to its own default, valid colours persist.

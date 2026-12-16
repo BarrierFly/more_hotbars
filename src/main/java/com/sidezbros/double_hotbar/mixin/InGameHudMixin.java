@@ -2,6 +2,7 @@ package com.sidezbros.double_hotbar.mixin;
 
 import com.sidezbros.double_hotbar.DHModConfig;
 import com.sidezbros.double_hotbar.DoubleHotbar;
+import com.sidezbros.double_hotbar.QuadHotbarAnimation;
 import com.sidezbros.double_hotbar.QuadHotbarLayout;
 import net.minecraft.client.gl.RenderPipelines;
 import net.minecraft.client.gui.DrawContext;
@@ -86,6 +87,9 @@ public abstract class InGameHudMixin {
 		int highlightSlot = DoubleHotbar.extendedHotbarSlot % 9;
 		if (highlightSlot < 0) highlightSlot = 0;
 
+		boolean animating = QuadHotbarAnimation.isActive();
+		float animationProgress = animating ? QuadHotbarAnimation.getProgress() : 0.0f;
+
 		// ---- 背景：侧边 3×3 与中间上下两行 ----
 		renderSideGridBackground(context, leftSideX, topY, cellSize);
 		renderSideGridBackground(context, rightSideX, topY, cellSize);
@@ -115,14 +119,18 @@ public abstract class InGameHudMixin {
 
 		// ---- 区域外圈彩色边框（颜色是物品组标记） ----
 		DHModConfig config = DHModConfig.INSTANCE;
-		drawRegionBorder(context, hotbarX, bottomY, hotbarX + QuadHotbarLayout.ROW_WIDTH,
-				bottomY + QuadHotbarLayout.ROW_HEIGHT, config.quadBottomColor);
-		drawRegionBorder(context, hotbarX, topY, hotbarX + QuadHotbarLayout.ROW_WIDTH,
-				topY + QuadHotbarLayout.ROW_HEIGHT, config.quadTopColor);
-		drawRegionBorder(context, leftSideX, topY, leftSideX + sideSize, topY + sideSize,
-				config.quadLeftColor);
-		drawRegionBorder(context, rightSideX, topY, rightSideX + sideSize, topY + sideSize,
-				config.quadRightColor);
+		if (animating && QuadHotbarAnimation.hasBorderFlights()) {
+			drawAnimatedRegionBorders(context, screenWidth, screenHeight, animationProgress);
+		} else {
+			drawRegionBorder(context, hotbarX, bottomY, hotbarX + QuadHotbarLayout.ROW_WIDTH,
+					bottomY + QuadHotbarLayout.ROW_HEIGHT, config.quadBottomColor);
+			drawRegionBorder(context, hotbarX, topY, hotbarX + QuadHotbarLayout.ROW_WIDTH,
+					topY + QuadHotbarLayout.ROW_HEIGHT, config.quadTopColor);
+			drawRegionBorder(context, leftSideX, topY, leftSideX + sideSize, topY + sideSize,
+					config.quadLeftColor);
+			drawRegionBorder(context, rightSideX, topY, rightSideX + sideSize, topY + sideSize,
+					config.quadRightColor);
+		}
 
 		// 高亮只画在下方真实快捷栏
 		context.drawGuiTexture(RenderPipelines.GUI_TEXTURED, HOTBAR_SELECTION_TEXTURE,
@@ -138,6 +146,10 @@ public abstract class InGameHudMixin {
 				QuadHotbarLayout.LEFT_START, seed);
 		seed = renderSideItems(context, tickCounter, player, rightSideX, topY, cellSize,
 				QuadHotbarLayout.RIGHT_START, seed);
+
+		if (animating) {
+			seed = renderFlyingItems(context, tickCounter, player, seed);
+		}
 
 		if (!offhand.isEmpty()) {
 			renderHotbarItem(context, offhandItemX, offhandBgY + 4, tickCounter, player, offhand, seed);
@@ -196,6 +208,8 @@ public abstract class InGameHudMixin {
 							int startIndex, int x, int y,
 							boolean isActiveRow, int highlightSlot, int seed) {
 		for (int slot = 0; slot < 9; slot++) {
+			// Hotbar rows are inventory row 0/2 = bottom/top region.
+			if (QuadHotbarAnimation.isTargetHidden(startIndex / 9, slot)) continue;
 			int itemX = x + slot * 20 + 3;
 			int itemY = y + 3;
 			ItemStack stack = player.getInventory().getStack(startIndex + slot);
@@ -226,7 +240,9 @@ public abstract class InGameHudMixin {
 		float scale = cellSize / 20.0f;
 		for (int row = 0; row < 3; row++) {
 			for (int col = 0; col < 3; col++) {
-				ItemStack stack = player.getInventory().getStack(startIndex + row * 3 + col);
+				int slot = row * 3 + col;
+				if (QuadHotbarAnimation.isTargetHidden(startIndex / 9, slot)) continue;
+				ItemStack stack = player.getInventory().getStack(startIndex + slot);
 				if (!stack.isEmpty()) {
 					context.getMatrices().pushMatrix();
 					context.getMatrices().translate(x + col * cellSize, y + row * cellSize);
@@ -239,14 +255,75 @@ public abstract class InGameHudMixin {
 		return seed;
 	}
 
+	/** Renders all items that are currently travelling between two regions. */
+	@Unique
+	private int renderFlyingItems(DrawContext context, RenderTickCounter tickCounter,
+								  PlayerEntity player, int seed) {
+		float progress = QuadHotbarAnimation.getProgress();
+		int screenWidth = context.getScaledWindowWidth();
+		int screenHeight = context.getScaledWindowHeight();
+		for (QuadHotbarAnimation.ItemFlight flight : QuadHotbarAnimation.getItemFlights()) {
+			if (flight.stack.isEmpty()) continue;
+
+			float fromX = QuadHotbarLayout.getSlotCellX(flight.fromRegion, flight.fromSlot, screenWidth);
+			float fromY = QuadHotbarLayout.getSlotCellY(flight.fromRegion, flight.fromSlot, screenHeight);
+			float toX = QuadHotbarLayout.getSlotCellX(flight.toRegion, flight.toSlot, screenWidth);
+			float toY = QuadHotbarLayout.getSlotCellY(flight.toRegion, flight.toSlot, screenHeight);
+			float fromScale = QuadHotbarLayout.getSlotScale(flight.fromRegion);
+			float toScale = QuadHotbarLayout.getSlotScale(flight.toRegion);
+
+			float x = lerp(progress, fromX, toX);
+			float y = lerp(progress, fromY, toY);
+			float scale = lerp(progress, fromScale, toScale);
+
+			context.getMatrices().pushMatrix();
+			context.getMatrices().translate(x, y);
+			context.getMatrices().scale(scale, scale);
+			renderHotbarItem(context, 3, 3, tickCounter, player, flight.stack, seed++);
+			context.getMatrices().popMatrix();
+		}
+		return seed;
+	}
+
+	/** Draws the four coloured frames while they travel from source to target. */
+	@Unique
+	private void drawAnimatedRegionBorders(DrawContext context, int screenWidth, int screenHeight,
+										   float progress) {
+		int alpha = QuadHotbarAnimation.getBorderAlpha();
+		for (QuadHotbarAnimation.BorderFlight flight : QuadHotbarAnimation.getBorderFlights()) {
+			QuadHotbarLayout.Rect from = QuadHotbarLayout.getRegion(
+					flight.fromRegion, screenWidth, screenHeight);
+			QuadHotbarLayout.Rect to = QuadHotbarLayout.getRegion(
+					flight.toRegion, screenWidth, screenHeight);
+			drawRegionBorder(context,
+					lerp(progress, from.x1, to.x1),
+					lerp(progress, from.y1, to.y1),
+					lerp(progress, from.x2, to.x2),
+					lerp(progress, from.y2, to.y2),
+					flight.rgb, alpha);
+		}
+	}
+
+	@Unique
+	private static float lerp(float progress, float start, float end) {
+		return start + (end - start) * progress;
+	}
+
 	/** Draws a 2px translucent frame just inside the outer edge of a region. */
 	@Unique
 	private void drawRegionBorder(DrawContext context, float x1, float y1, float x2, float y2, int rgb) {
-		int color = 0xB0000000 | (rgb & 0xFFFFFF);
+		drawRegionBorder(context, x1, y1, x2, y2, rgb, 0xB0);
+	}
+
+	@Unique
+	private void drawRegionBorder(DrawContext context, float x1, float y1, float x2, float y2,
+								  int rgb, int alpha) {
+		int color = ((alpha & 0xFF) << 24) | (rgb & 0xFFFFFF);
 		int ix1 = Math.round(x1);
 		int iy1 = Math.round(y1);
 		int ix2 = Math.round(x2);
 		int iy2 = Math.round(y2);
+		if (ix2 <= ix1 || iy2 <= iy1) return;
 		context.fill(ix1, iy1, ix2, iy1 + 2, color);
 		context.fill(ix1, iy2 - 2, ix2, iy2, color);
 		context.fill(ix1, iy1 + 2, ix1 + 2, iy2 - 2, color);

@@ -89,6 +89,53 @@ public final class QuadHotbarLayout {
     }
 
     /**
+     * Returns the outer rectangle of one region. Region indices match the
+     * order of {@link #getRegions(int, int)}: bottom, right, top, left.
+     */
+    public static Rect getRegion(int region, int scaledWidth, int scaledHeight) {
+        float hotbarX = getHotbarX(scaledWidth);
+        float bottomY = getBottomY(scaledHeight);
+        float topY = getTopY(scaledHeight);
+        float sideSize = getSideSize();
+
+        switch (region) {
+            case 1:
+                return new Rect(getRightSideX(scaledWidth), topY,
+                        getRightSideX(scaledWidth) + sideSize, topY + sideSize);
+            case 2:
+                return new Rect(hotbarX, topY, hotbarX + ROW_WIDTH, topY + ROW_HEIGHT);
+            case 3:
+                return new Rect(getLeftSideX(scaledWidth), topY,
+                        getLeftSideX(scaledWidth) + sideSize, topY + sideSize);
+            case 0:
+            default:
+                return new Rect(hotbarX, bottomY, hotbarX + ROW_WIDTH, bottomY + ROW_HEIGHT);
+        }
+    }
+
+    /** X coordinate of the top-left corner of a slot cell (region order bottom, right, top, left). */
+    public static float getSlotCellX(int region, int slot, int scaledWidth) {
+        if (region == 1 || region == 3) {
+            float sideX = region == 1 ? getRightSideX(scaledWidth) : getLeftSideX(scaledWidth);
+            return sideX + (slot % 3) * getSideCellSize();
+        }
+        return getHotbarX(scaledWidth) + slot * SLOT_PITCH;
+    }
+
+    /** Y coordinate of the top-left corner of a slot cell (region order bottom, right, top, left). */
+    public static float getSlotCellY(int region, int slot, int scaledHeight) {
+        if (region == 1 || region == 3) {
+            return getTopY(scaledHeight) + (slot / 3) * getSideCellSize();
+        }
+        return region == 2 ? getTopY(scaledHeight) : getBottomY(scaledHeight);
+    }
+
+    /** Scale applied to a 20x20 slot cell in a region (side regions are scaled down). */
+    public static float getSlotScale(int region) {
+        return (region == 1 || region == 3) ? getSideCellSize() / 20.0f : 1.0f;
+    }
+
+    /**
      * Returns how far a rectangle has to move upwards so that it no longer
      * intersects any quad hotbar region.
      */

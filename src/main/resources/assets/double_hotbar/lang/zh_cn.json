@@ -19,6 +19,10 @@
   "text.autoconfig.double_hotbar.option.wooshVolume": "音效音量 (%)",
   "text.autoconfig.double_hotbar.option.tooltipOffset": "手持物品名称最大上移量",
   "text.autoconfig.double_hotbar.option.reverseBars": "主快捷栏置于上方",
+  "text.autoconfig.double_hotbar.option.quadAnimationDurationMs": "切换动画时长 (毫秒)",
+  "text.autoconfig.double_hotbar.option.quadAnimationDurationMs.@Tooltip": "四重快捷栏物品与边框飞行动画的时长，0 表示关闭动画",
+  "text.autoconfig.double_hotbar.option.quadAnimationBorderTransparency": "动画边框透明度 (%)",
+  "text.autoconfig.double_hotbar.option.quadAnimationBorderTransparency.@Tooltip": "彩色边框在飞行过程中的透明度，70 表示 70% 透明",
   "text.autoconfig.double_hotbar.title": "四重快捷栏设置",
   "text.autoconfig.double_hotbar.option.debugMode": "调试模式"
 }

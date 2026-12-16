@@ -62,6 +62,15 @@ public class DHModConfig implements ConfigData {
     @ConfigEntry.BoundedDiscrete(min = 0, max = 200)
     public int tooltipOffset = 40;
 
+    // ========== 四重快捷栏切换动画 ==========
+    @ConfigEntry.Gui.Tooltip
+    @ConfigEntry.BoundedDiscrete(min = 0, max = 2000)
+    public int quadAnimationDurationMs = 200;       // 切换动画时长（毫秒），0 关闭动画
+
+    @ConfigEntry.Gui.Tooltip
+    @ConfigEntry.BoundedDiscrete(min = 0, max = 100)
+    public int quadAnimationBorderTransparency = 70; // 动画中彩色边框的透明度（%），70 表示 70% 透明
+
     // ========== 四重快捷栏颜色 ==========
     // 0xRRGGBB。 -1 (或任何非法值) 表示字段丢失/损坏，会恢复为对应默认色。
     // 颜色属于物品组，会随快捷栏一起旋转/交换，并长期保存在配置文件中。

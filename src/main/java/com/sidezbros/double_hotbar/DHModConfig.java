@@ -15,14 +15,21 @@ public class DHModConfig implements ConfigData {
     public static void init() {
         AutoConfig.register(DHModConfig.class, JanksonConfigSerializer::new);
         INSTANCE = AutoConfig.getConfigHolder(DHModConfig.class).getConfig();
+        if (INSTANCE.sanitizeQuadColors()) {
+            save();
+        }
+    }
+
+    public static void save() {
+        AutoConfig.getConfigHolder(DHModConfig.class).save();
     }
 
     // ========== 全局开关 ==========
     public boolean disableMod = false;
 
-    // ========== 四行模式（2×2）专属 ==========
+    // ========== 四区环形快捷栏模式 ==========
     @ConfigEntry.Gui.Tooltip
-    public boolean quadHotbar = true;               // 启用 2×2 四行快捷栏；关闭后恢复原版双行模式
+    public boolean quadHotbar = true;               // 启用四区环形快捷栏；关闭后恢复原版双行模式
 
     // ========== 原版双行模式设置（quadHotbar=false 时有效） ==========
     @ConfigEntry.BoundedDiscrete(min = 1, max = 3)
@@ -54,6 +61,48 @@ public class DHModConfig implements ConfigData {
     // 手持物品名称最大上移量（相对状态栏底部的像素数），防止与状态栏重叠
     @ConfigEntry.BoundedDiscrete(min = 0, max = 200)
     public int tooltipOffset = 40;
+
+    // ========== 四重快捷栏颜色 ==========
+    // 0xRRGGBB。 -1 (或任何非法值) 表示字段丢失/损坏，会恢复为对应默认色。
+    // 颜色属于物品组，会随快捷栏一起旋转/交换，并长期保存在配置文件中。
+    public static final int DEFAULT_QUAD_BOTTOM_COLOR = 0xFF0000; // 红
+    public static final int DEFAULT_QUAD_RIGHT_COLOR = 0xFFFF00;  // 黄
+    public static final int DEFAULT_QUAD_TOP_COLOR = 0x00FF00;    // 绿
+    public static final int DEFAULT_QUAD_LEFT_COLOR = 0x0000FF;   // 蓝
+
+    @ConfigEntry.Gui.Excluded
+    public int quadBottomColor = -1;
+    @ConfigEntry.Gui.Excluded
+    public int quadRightColor = -1;
+    @ConfigEntry.Gui.Excluded
+    public int quadTopColor = -1;
+    @ConfigEntry.Gui.Excluded
+    public int quadLeftColor = -1;
+
+    private boolean sanitizeQuadColors() {
+        boolean changed = false;
+        if (!isValidQuadColor(quadBottomColor)) {
+            quadBottomColor = DEFAULT_QUAD_BOTTOM_COLOR;
+            changed = true;
+        }
+        if (!isValidQuadColor(quadRightColor)) {
+            quadRightColor = DEFAULT_QUAD_RIGHT_COLOR;
+            changed = true;
+        }
+        if (!isValidQuadColor(quadTopColor)) {
+            quadTopColor = DEFAULT_QUAD_TOP_COLOR;
+            changed = true;
+        }
+        if (!isValidQuadColor(quadLeftColor)) {
+            quadLeftColor = DEFAULT_QUAD_LEFT_COLOR;
+            changed = true;
+        }
+        return changed;
+    }
+
+    public static boolean isValidQuadColor(int color) {
+        return color >= 0 && color <= 0xFFFFFF;
+    }
 
     // ========== 音效 ==========
     @ConfigEntry.BoundedDiscrete(min = 0, max = 100)

@@ -3,6 +3,7 @@ package com.sidezbros.double_hotbar.mixin;
 import com.mojang.blaze3d.systems.RenderSystem;
 import com.sidezbros.double_hotbar.DHModConfig;
 import com.sidezbros.double_hotbar.DoubleHotbar;
+import com.sidezbros.double_hotbar.QuadHotbarLayout;
 import net.minecraft.client.MinecraftClient;
 import net.minecraft.client.gui.DrawableHelper;
 import net.minecraft.client.gui.hud.InGameHud;
@@ -55,81 +56,97 @@ public abstract class InGameHudMixin extends DrawableHelper {
 		MinecraftClient client = MinecraftClient.getInstance();
 		Arm offhandArm = player.getMainArm().getOpposite();
 
-		// Layout: two columns of 182px each, centered
-		int totalWidth = 181 * 2;
-		int leftX = scaledWidth / 2 - totalWidth / 2;
-		int rightX = leftX + 181;
+		float hotbarX = QuadHotbarLayout.getHotbarX(scaledWidth);
+		float bottomY = QuadHotbarLayout.getBottomY(scaledHeight);
+		float topY = QuadHotbarLayout.getTopY(scaledHeight);
+		float sideSize = QuadHotbarLayout.getSideSize();
+		float cellSize = QuadHotbarLayout.getSideCellSize();
+		float leftSideX = QuadHotbarLayout.getLeftSideX(scaledWidth);
+		float rightSideX = QuadHotbarLayout.getRightSideX(scaledWidth);
 
-		int bottomY = scaledHeight - 21 - DHModConfig.INSTANCE.shift;
-		int topY = bottomY - 21;
+		int hotbarXi = Math.round(hotbarX);
+		int bottomYi = Math.round(bottomY);
+		int topYi = Math.round(topY);
+		int highlightSlot = DoubleHotbar.extendedHotbarSlot % 9;
+		if (highlightSlot < 0) highlightSlot = 0;
 
-		int realHotbarY = bottomY;
-		int extraY = topY;
-		if (DHModConfig.INSTANCE.reverseBars) {
-			realHotbarY = topY;
-			extraY = bottomY;
-		}
-
-		// --- Draw hotbar backgrounds + selection ---
-		// (matches vanilla: push → translate(0,0,-90) → draw → pop)
+		// --- Draw hotbar and side backgrounds + selection ---
 		RenderSystem.setShaderTexture(0, WIDGETS_TEXTURE);
 		matrices.push();
 		matrices.translate(0, 0, -90);
 
-		// 上半固定行 (inventory rows 18, 9)
-		renderHotbarBg(matrices, 18, leftX, extraY, false, -1);
-		renderHotbarBg(matrices, 9, rightX, extraY, false, -1);
+		renderSideGridBackground(matrices, leftSideX, topY, cellSize);
+		renderSideGridBackground(matrices, rightSideX, topY, cellSize);
+		DrawableHelper.drawTexture(matrices, hotbarXi, topYi, 0, 0, 182, 22);
+		DrawableHelper.drawTexture(matrices, hotbarXi, bottomYi, 0, 0, 182, 22);
 
-		// 下半动态行 (real hotbar + other row)
-		boolean leftReal = DoubleHotbar.leftIsRealHotbar;
-		int highlightSlot = DoubleHotbar.extendedHotbarSlot % 9;
-
-		int bottomLeftStart = leftReal ? 0 : 27;
-		int bottomRightStart = leftReal ? 27 : 0;
-
-		renderHotbarBg(matrices, bottomLeftStart, leftX, realHotbarY, leftReal, highlightSlot);
-		renderHotbarBg(matrices, bottomRightStart, rightX, realHotbarY, !leftReal, highlightSlot);
-
-		// --- Offhand slot ---
+		// --- Offhand slot background, placed outside the side 3x3 grids ---
 		ItemStack offhand = player.getOffHandStack();
+		int offhandBgX = 0;
+		int offhandItemX = 0;
+		int offhandBgY = bottomYi - 1;
 		if (!offhand.isEmpty()) {
-			int offX, offY = realHotbarY;
 			if (offhandArm == Arm.LEFT) {
-				// Offhand on LEFT (right-handed player)
-				offX = leftX - 29;
-				DrawableHelper.drawTexture(matrices, offX, scaledHeight - 23, 24, 22, 29, 24);
+				offhandBgX = Math.round(hotbarX - sideSize - 29);
+				offhandItemX = offhandBgX + 3;
+				DrawableHelper.drawTexture(matrices, offhandBgX, offhandBgY, 24, 22, 29, 24);
 			} else {
-				// Offhand on RIGHT (left-handed player)
-				offX = rightX + 181;
-				DrawableHelper.drawTexture(matrices, offX, scaledHeight - 23, 53, 22, 29, 24);
+				offhandBgX = Math.round(hotbarX + QuadHotbarLayout.ROW_WIDTH + sideSize);
+				offhandItemX = offhandBgX + 10;
+				DrawableHelper.drawTexture(matrices, offhandBgX, offhandBgY, 53, 22, 29, 24);
 			}
-			renderHotbarItem(matrices, offX + 3, offY + 3, tickDelta, player, offhand, 0);
 		}
+
+		// --- Coloured group markers around the outer edge of each region ---
+		DHModConfig config = DHModConfig.INSTANCE;
+		drawRegionBorder(matrices, hotbarX, bottomY, hotbarX + QuadHotbarLayout.ROW_WIDTH,
+				bottomY + QuadHotbarLayout.ROW_HEIGHT, config.quadBottomColor);
+		drawRegionBorder(matrices, hotbarX, topY, hotbarX + QuadHotbarLayout.ROW_WIDTH,
+				topY + QuadHotbarLayout.ROW_HEIGHT, config.quadTopColor);
+		drawRegionBorder(matrices, leftSideX, topY, leftSideX + sideSize, topY + sideSize,
+				config.quadLeftColor);
+		drawRegionBorder(matrices, rightSideX, topY, rightSideX + sideSize, topY + sideSize,
+				config.quadRightColor);
+
+		// fill() disables blending; restore it for alpha textures drawn afterwards.
+		RenderSystem.enableBlend();
+
+		// Selection highlight: only the bottom row is the real hotbar.
+		DrawableHelper.drawTexture(matrices,
+				hotbarXi + highlightSlot * 20 - 1, bottomYi - 1, 0, 22, 24, 22);
 
 		matrices.pop();
 
 		// --- Draw items (outside push/pop, like vanilla) ---
+		RenderSystem.enableBlend();
 		int seed = 1;
-		// Top rows
-		seed = renderItems(matrices, tickDelta, player, 18, leftX, extraY, false, -1, seed);
-		seed = renderItems(matrices, tickDelta, player, 9, rightX, extraY, false, -1, seed);
-		// Bottom rows
-		seed = renderItems(matrices, tickDelta, player, bottomLeftStart, leftX, realHotbarY, leftReal, highlightSlot, seed);
-		renderItems(matrices, tickDelta, player, bottomRightStart, rightX, realHotbarY, !leftReal, highlightSlot, seed);
+		seed = renderItems(matrices, tickDelta, player, QuadHotbarLayout.TOP_START,
+				hotbarXi, topYi, false, -1, seed);
+		seed = renderItems(matrices, tickDelta, player, QuadHotbarLayout.BOTTOM_START,
+				hotbarXi, bottomYi, true, highlightSlot, seed);
+		seed = renderSideItems(matrices, tickDelta, player, leftSideX, topY, cellSize,
+				QuadHotbarLayout.LEFT_START, seed);
+		seed = renderSideItems(matrices, tickDelta, player, rightSideX, topY, cellSize,
+				QuadHotbarLayout.RIGHT_START, seed);
+
+		if (!offhand.isEmpty()) {
+			renderHotbarItem(matrices, offhandItemX, offhandBgY + 4, tickDelta, player, offhand, seed);
+		}
 
 		// --- Attack indicator (from GUI_ICONS_TEXTURE) ---
 		if (client.options.getAttackIndicator().getValue() == AttackIndicator.HOTBAR) {
 			float cooldown = player.getAttackCooldownProgress(0.0F);
 			if (cooldown < 1.0F) {
+				RenderSystem.enableBlend();
 				RenderSystem.setShaderTexture(0, GUI_ICONS_TEXTURE);
-				int indicatorY = scaledHeight - 20;
+				int indicatorY = bottomYi + 2;
 				int indicatorX;
 				if (offhandArm == Arm.RIGHT) {
-					// Left-handed: indicator on left
-					indicatorX = leftX - 22;
+					// Left-handed: indicator on the outer left side.
+					indicatorX = Math.round(hotbarX - sideSize - 22);
 				} else {
-					// Right-handed: indicator on right
-					indicatorX = rightX + 181 + 6;
+					// Right-handed: indicator on the outer right side.
+					indicatorX = Math.round(hotbarX + QuadHotbarLayout.ROW_WIDTH + sideSize + 6);
 				}
 				int progressHeight = (int) (cooldown * 19.0F);
 				DrawableHelper.drawTexture(matrices, indicatorX, indicatorY, 0, 94, 18, 18);
@@ -141,21 +158,22 @@ public abstract class InGameHudMixin extends DrawableHelper {
 		RenderSystem.disableBlend();
 	}
 
-	/** Draw hotbar background row + selection highlight (inside push/pop block) */
+	/** Draws a 3x3 grid of scaled vanilla hotbar-slot backgrounds. */
 	@Unique
-	private void renderHotbarBg(MatrixStack matrices, int startIndex, int x, int y,
-								 boolean isActiveRow, int highlightSlot) {
-		DrawableHelper.drawTexture(matrices, x, y, 0, 0, 182, 22);
-
-		// Selection highlight (UV 0,22; 24×22)
-		if (isActiveRow && highlightSlot >= 0 && highlightSlot < 9) {
-			int selX = x + highlightSlot * 20 - 1;
-			int selY = y - 1;
-			DrawableHelper.drawTexture(matrices, selX, selY, 0, 22, 24, 22);
+	private void renderSideGridBackground(MatrixStack matrices, float x, float y, float cellSize) {
+		float scale = cellSize / 20.0f;
+		for (int row = 0; row < 3; row++) {
+			for (int col = 0; col < 3; col++) {
+				matrices.push();
+				matrices.translate(x + col * cellSize, y + row * cellSize, 0);
+				matrices.scale(scale, scale, 1.0f);
+				DrawableHelper.drawTexture(matrices, 0, 0, 1, 1, 20, 20);
+				matrices.pop();
+			}
 		}
 	}
 
-	/** Draw items for a hotbar row (outside push/pop block) */
+	/** Draw items for a hotbar row. */
 	@Unique
 	private int renderItems(MatrixStack matrices, float tickDelta, PlayerEntity player,
 							int startIndex, int x, int y,
@@ -176,12 +194,47 @@ public abstract class InGameHudMixin extends DrawableHelper {
 							int coverHeight = (int) (16 * cooldown);
 							int top = itemY + 16 - coverHeight;
 							fill(matrices, itemX, top, itemX + 16, itemY + 16, 0x80FFFFFF);
+							RenderSystem.enableBlend();
 						}
 					}
 				}
 			}
 		}
 		return seed;
+	}
+
+	/** Draws items for one 3x3 side region, scaled down together with its slots. */
+	@Unique
+	private int renderSideItems(MatrixStack matrices, float tickDelta, PlayerEntity player,
+								float x, float y, float cellSize, int startIndex, int seed) {
+		float scale = cellSize / 20.0f;
+		for (int row = 0; row < 3; row++) {
+			for (int col = 0; col < 3; col++) {
+				ItemStack stack = player.getInventory().getStack(startIndex + row * 3 + col);
+				if (!stack.isEmpty()) {
+					matrices.push();
+					matrices.translate(x + col * cellSize, y + row * cellSize, 0);
+					matrices.scale(scale, scale, 1.0f);
+					renderHotbarItem(matrices, 3, 3, tickDelta, player, stack, seed++);
+					matrices.pop();
+				}
+			}
+		}
+		return seed;
+	}
+
+	/** Draws a 2px translucent frame just inside the outer edge of a region. */
+	@Unique
+	private void drawRegionBorder(MatrixStack matrices, float x1, float y1, float x2, float y2, int rgb) {
+		int color = 0xB0000000 | (rgb & 0xFFFFFF);
+		int ix1 = Math.round(x1);
+		int iy1 = Math.round(y1);
+		int ix2 = Math.round(x2);
+		int iy2 = Math.round(y2);
+		fill(matrices, ix1, iy1, ix2, iy1 + 2, color);
+		fill(matrices, ix1, iy2 - 2, ix2, iy2, color);
+		fill(matrices, ix1, iy1 + 2, ix1 + 2, iy2 - 2, color);
+		fill(matrices, ix2 - 2, iy1 + 2, ix2, iy2 - 2, color);
 	}
 
 	// ============= 双行模式（quadHotbar = false） =============

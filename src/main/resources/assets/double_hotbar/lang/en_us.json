@@ -5,7 +5,7 @@
   "text.autoconfig.double_hotbar.option.disableMod": "Disable Mod",
   "text.autoconfig.double_hotbar.option.displayDoubleHotbar": "Show Extra Hotbars",
   "text.autoconfig.double_hotbar.option.quadHotbar": "Quad Hotbar Mode",
-  "text.autoconfig.double_hotbar.option.quadHotbar.@Tooltip": "Enable 2×2 quad hotbar layout (disables double row mode)",
+  "text.autoconfig.double_hotbar.option.quadHotbar.@Tooltip": "Enable the four-region ring hotbar layout (disables double row mode)",
   "key.double_hotbar.modifier": "Quad Hotbar Extra Hotbar Interact HotKey",
   "text.autoconfig.double_hotbar.option.inventoryRow": "Selected Inventory Row (Double HotBar Mode)",
   "text.autoconfig.double_hotbar.option.shift": "Vertical Position",

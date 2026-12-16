@@ -20,14 +20,17 @@ import org.slf4j.LoggerFactory;
 
 import java.time.Instant;
 
+import static com.sidezbros.double_hotbar.QuadHotbarLayout.BOTTOM_START;
+import static com.sidezbros.double_hotbar.QuadHotbarLayout.LEFT_START;
+import static com.sidezbros.double_hotbar.QuadHotbarLayout.RIGHT_START;
+import static com.sidezbros.double_hotbar.QuadHotbarLayout.TOP_START;
+
 public class DoubleHotbar implements ClientModInitializer {
     public static final Logger LOGGER = LoggerFactory.getLogger("double_hotbar");
 
     // --- 四行模式核心状态 ---
-    /** 虚拟槽位 0~17：0~8 表示左下是真实快捷栏，9~17 表示右下是真实快捷栏 */
+    /** 当前选中的下方快捷栏格子（0~8）。0~8 永远是真实快捷栏。 */
     public static int extendedHotbarSlot = 0;
-    /** true 表示左侧(0~8)是当前玩家的快捷栏，false 表示右侧(27~35)是快捷栏 */
-    public static boolean leftIsRealHotbar = true;
 
     // 防快速滚动跨边界交换的计时
     private static long lastBorderSwapTime = 0;
@@ -40,8 +43,7 @@ public class DoubleHotbar implements ClientModInitializer {
     private boolean[] quadCtrlState = new boolean[9];
     private long[] timer = new long[10];
     private boolean alreadySwapped = false;
-    // --- 新增 ---
-    private boolean ctrlWhenRPressed = false;  // 记录按下 R 时是否按着 Ctrl
+    private boolean ctrlWhenRPressed = false;
 
     public static final Identifier WOOSH_SOUND_ID = Identifier.of("double_hotbar", "woosh");
     private static final KeyBinding.Category KEYBIND_CATEGORY = KeyBinding.Category.create(Identifier.of("double_hotbar", "keybinds"));
@@ -60,73 +62,46 @@ public class DoubleHotbar implements ClientModInitializer {
                 "key.double_hotbar.swap", InputUtil.Type.KEYSYM,
                 GLFW.GLFW_KEY_R, KEYBIND_CATEGORY));
 
-        // 每一 tick 处理按键和滚轮（滚轮逻辑已移至 MouseMixin，这里不再处理）
+        // 每一 tick 处理按键和滚轮（滚轮逻辑在 MouseMixin 中）
         ClientTickEvents.END_CLIENT_TICK.register(client -> {
             if (DHModConfig.INSTANCE.disableMod) return;
             if (DHModConfig.INSTANCE.quadHotbar) {
                 // ========== 四行模式 ==========
+                if (!QuadHotbarLayout.isActive()) return;
+                // 只保留短按 R：上下两区互换，同时左右两区互换。
                 if (DHModConfig.INSTANCE.holdToSwap) {
                     boolean ctrlDown = modifierKeyBinding.isPressed();
                     if (keyBinding.isPressed() != this.hotbarKeys[9]) {
                         this.hotbarKeys[9] = keyBinding.isPressed();
                         if (keyBinding.isPressed()) {
                             timer[9] = Instant.now().toEpochMilli();
-                            ctrlWhenRPressed = ctrlDown;   // 记录按下时的 Ctrl 状态
+                            ctrlWhenRPressed = ctrlDown;
                         } else {
-                            if (Instant.now().toEpochMilli() - timer[9] < DHModConfig.INSTANCE.holdTime) {
-                                // 短按
-                                if (ctrlWhenRPressed) {
-                                    performCtrlShortSwap();
-                                } else {
-                                    // 原有短按逻辑
-                                    if (DHModConfig.INSTANCE.holdToSwapBar) {
-                                        swapSelectedSlotWithAbove();
-                                    } else {
-                                        onSwapKeyPressed();
-                                    }
-                                }
-                            } else {
-                                this.alreadySwapped = false;
-                            }
-                        }
-                    }
-                    if (!this.alreadySwapped && keyBinding.isPressed()
-                            && Instant.now().toEpochMilli() - timer[9] > DHModConfig.INSTANCE.holdTime) {
-                        // 长按
-                        if (ctrlWhenRPressed) {
-                            performCtrlLongSwap();
-                        } else {
-                            // 原有长按逻辑
-                            if (DHModConfig.INSTANCE.holdToSwapBar) {
+                            boolean shortPress = Instant.now().toEpochMilli() - timer[9]
+                                    < DHModConfig.INSTANCE.holdTime;
+                            // 长按以及 Ctrl+R 组合在新布局中暂时禁用。
+                            if (shortPress && !ctrlWhenRPressed) {
                                 onSwapKeyPressed();
-                            } else {
-                                swapSelectedSlotWithAbove();
                             }
+                            this.alreadySwapped = false;
                         }
-                        this.alreadySwapped = true;
                     }
                 } else {
                     while (keyBinding.wasPressed()) {
-                        boolean ctrlDown = modifierKeyBinding.isPressed();
-                        if (ctrlDown) {
-                            performCtrlShortSwap();
-                        } else {
+                        if (!modifierKeyBinding.isPressed()) {
                             onSwapKeyPressed();
                         }
                     }
                 }
-                // 双击数字键（四行模式用 swapSlotWithRowBelow）
+
                 handleQuadHotbarKeybinds(client);
-                //if (client.player != null) {
-                //    client.player.getInventory().setSelectedSlot(extendedHotbarSlot % 9);
-                //}
+
                 // 同步外部 selectedSlot 变化（服务器/其他模组）
                 if (client.player != null) {
                     int realSlot = client.player.getInventory().getSelectedSlot();
                     int expectedSlot = extendedHotbarSlot % 9;
                     if (realSlot != expectedSlot) {
-                        // 外部修改了选中栏，更新虚拟槽位（保持当前左右侧不变，不触发交换）
-                        extendedHotbarSlot = (leftIsRealHotbar ? 0 : 9) + realSlot;
+                        extendedHotbarSlot = realSlot;
                     }
                 }
             } else {
@@ -185,12 +160,12 @@ public class DoubleHotbar implements ClientModInitializer {
 
         if (fullRow) {
             for (int i = 0; i < 9; i++) {
-                if(!player.getInventory().getStack(i).equals(player.getInventory().getStack(inventoryRow + i))) {
+                if (!player.getInventory().getStack(i).equals(player.getInventory().getStack(inventoryRow + i))) {
                     interactionManager.clickSlot(player.playerScreenHandler.syncId, inventoryRow + i, i, SlotActionType.SWAP, player);
                     playSound = true;
                 }
             }
-        } else if(!player.getInventory().getStack(slot).equals(player.getInventory().getStack(inventoryRow + slot))) {
+        } else if (!player.getInventory().getStack(slot).equals(player.getInventory().getStack(inventoryRow + slot))) {
             interactionManager.clickSlot(player.playerScreenHandler.syncId, inventoryRow + slot, slot, SlotActionType.SWAP, player);
             playSound = true;
         }
@@ -204,111 +179,116 @@ public class DoubleHotbar implements ClientModInitializer {
 
     /**
      * 由滚轮事件调用（在 MouseMixin 中）。
+     * 上滚向左，下滚向右；越过 0~8 边界时四区按规则旋转。
+     *
      * @param amount 滚动量：正数向上滚，负数向下滚
      */
     public static void onMouseScroll(double amount) {
         MinecraftClient client = MinecraftClient.getInstance();
-        if (client.player == null || DHModConfig.INSTANCE.disableMod||!DHModConfig.INSTANCE.quadHotbar) return;
+        if (client.player == null || DHModConfig.INSTANCE.disableMod || !DHModConfig.INSTANCE.quadHotbar) return;
 
-        int oldSlot = extendedHotbarSlot;
-        // 上滚增加槽位，下滚减少槽位（符合多数玩家习惯）
-        int newSlot = oldSlot - (int) Math.signum(amount);
-        if (newSlot < 0) newSlot = 17;
-        if (newSlot > 17) newSlot = 0;
+        int step = -(int) Math.signum(amount);
+        if (step == 0) return;
+        moveSelection(step);
+    }
 
-        boolean oldLeft = oldSlot < 9;
-        boolean newLeft = newSlot < 9;
+    /**
+     * 在当前下方快捷栏内移动选中格；越过边界时旋转四个区域。
+     * @param step 正数向右，负数向左
+     */
+    private static void moveSelection(int step) {
+        MinecraftClient client = MinecraftClient.getInstance();
+        if (client.player == null) return;
 
-        // 跨边界时需要整行交换
-        if (oldLeft != newLeft) {
+        int newSlot = extendedHotbarSlot + step;
+        if (newSlot < 0 || newSlot > 8) {
             long now = System.currentTimeMillis();
             if (now - lastBorderSwapTime < BORDER_SWAP_COOLDOWN) {
-                // 冷却中：不处理本次滚动，保持槽位不变
                 return;
             }
-            // 交换快捷栏行 (0~8) 与背包最后一行 (27~35)
-            swapTwoEntireRows(0, 27);
-            leftIsRealHotbar = newLeft;
+            if (!canModifyInventory()) {
+                return;
+            }
+            if (step > 0) {
+                rotateGroupsRight();
+                newSlot = 0;
+            } else {
+                rotateGroupsLeft();
+                newSlot = 8;
+            }
             lastBorderSwapTime = now;
         }
 
         extendedHotbarSlot = newSlot;
-        // 同步原版 selectedSlot
-        client.player.getInventory().setSelectedSlot(newSlot % 9);
+        client.player.getInventory().setSelectedSlot(newSlot);
     }
 
     /**
-     * R 键按下时调用，根据当前快捷栏位置执行对应的四行交换。
+     * 短按 R：上下两区互换，同时左右两区互换。
      */
     private static void onSwapKeyPressed() {
         MinecraftClient client = MinecraftClient.getInstance();
-        if (client.player == null) return;
+        if (client.player == null || !canModifyInventory()) return;
 
-        if (leftIsRealHotbar) {
-            // 左真实：交换 左下(0~8) ↔ 左上(18~26)，同时 右下(27~35) ↔ 右上(9~17)
-            swapTwoEntireRows(0, 18);
-            swapTwoEntireRows(27, 9);
-        } else {
-            // 右真实：交换 右下(27~35) ↔ 右上(9~17)，同时 左下(0~8) ↔ 左上(18~26)
-            swapTwoEntireRows(0, 9);
-            swapTwoEntireRows(27, 18);
-        }
-        if (client.player != null) {
-            client.player.playSound(WOOSH_SOUND_EVENT, 0.01f * DHModConfig.INSTANCE.wooshVolume, 1f);
-        }
-    }
+        swapTwoEntireRows(BOTTOM_START, TOP_START);
+        swapTwoEntireRows(RIGHT_START, LEFT_START);
 
-    /**
-     * 四行模式：长按R时，将当前选中的槽位与上方对应的槽位交换。
-     * 左真实：左下(i) ↔ 左上(i+18)
-     * 右真实：右下(i) ↔ 右上(i+9)
-     */
-    private void swapSelectedSlotWithAbove() {
-        MinecraftClient client = MinecraftClient.getInstance();
-        if (client.player == null) return;
-        int selected = extendedHotbarSlot % 9;
-        int sourceSlot, targetSlot;
-        if (leftIsRealHotbar) {
-            sourceSlot = selected;          // 左下0~8
-            targetSlot = selected + 18;     // 左上18~26
-        } else {
-            sourceSlot = selected;
-            targetSlot = selected + 9;      // 右上9~17
-        }
-        swapSlots(sourceSlot, targetSlot);
+        DHModConfig config = DHModConfig.INSTANCE;
+        int bottom = config.quadBottomColor;
+        int right = config.quadRightColor;
+        int top = config.quadTopColor;
+        int left = config.quadLeftColor;
+        config.quadBottomColor = top;
+        config.quadTopColor = bottom;
+        config.quadRightColor = left;
+        config.quadLeftColor = right;
+        DHModConfig.save();
+
         client.player.playSound(WOOSH_SOUND_EVENT, 0.01f * DHModConfig.INSTANCE.wooshVolume, 1f);
     }
 
-        /**
-     * Ctrl + 短按 R：只交换真实快捷栏整行与对应的背包行
-     * 左真实：左下(0~8) ↔ 左上(18~26)
-     * 右真实：右下(0~8) ↔ 右上(9~17)
+    /**
+     * 向右越过边界：右 -> 下，上 -> 右，左 -> 上，下 -> 左。
      */
-    private void performCtrlShortSwap() {
-        if (leftIsRealHotbar) {
-            swapTwoEntireRows(0, 18);
-        } else {
-            swapTwoEntireRows(0, 9);
-        }
-        MinecraftClient.getInstance().player.playSound(WOOSH_SOUND_EVENT, 0.01f * DHModConfig.INSTANCE.wooshVolume, 1f);
+    private static void rotateGroupsRight() {
+        swapTwoEntireRows(BOTTOM_START, RIGHT_START);
+        swapTwoEntireRows(LEFT_START, RIGHT_START);
+        swapTwoEntireRows(TOP_START, RIGHT_START);
+
+        DHModConfig config = DHModConfig.INSTANCE;
+        int bottom = config.quadBottomColor;
+        int right = config.quadRightColor;
+        int top = config.quadTopColor;
+        int left = config.quadLeftColor;
+        config.quadBottomColor = right;
+        config.quadRightColor = top;
+        config.quadTopColor = left;
+        config.quadLeftColor = bottom;
+        DHModConfig.save();
     }
 
     /**
-     * Ctrl + 长按 R：只交换背包内部的两整行
-     * 左真实：最底层(27~35) ↔ 最顶层(9~17)
-     * 右真实：最底层(27~35) ↔ 中间层(18~26)
+     * 向左越过边界：上 -> 下，右 -> 上，下 -> 右，左 -> 下。
      */
-    private void performCtrlLongSwap() {
-        if (leftIsRealHotbar) {
-            swapTwoEntireRows(27, 9);
-        } else {
-            swapTwoEntireRows(27, 18);
-        }
-        MinecraftClient.getInstance().player.playSound(WOOSH_SOUND_EVENT, 0.01f * DHModConfig.INSTANCE.wooshVolume, 1f);
+    private static void rotateGroupsLeft() {
+        swapTwoEntireRows(TOP_START, RIGHT_START);
+        swapTwoEntireRows(LEFT_START, RIGHT_START);
+        swapTwoEntireRows(BOTTOM_START, RIGHT_START);
+
+        DHModConfig config = DHModConfig.INSTANCE;
+        int bottom = config.quadBottomColor;
+        int right = config.quadRightColor;
+        int top = config.quadTopColor;
+        int left = config.quadLeftColor;
+        config.quadBottomColor = left;
+        config.quadLeftColor = top;
+        config.quadTopColor = right;
+        config.quadRightColor = bottom;
+        DHModConfig.save();
     }
 
     private void handleQuadHotbarKeybinds(MinecraftClient client) {
-        if (client.player == null) return;
+        if (client.player == null || client.currentScreen != null || client.options.hudHidden) return;
         boolean ctrlDown = modifierKeyBinding.isPressed();
 
         for (int i = 0; i < 9; i++) {
@@ -317,11 +297,10 @@ public class DoubleHotbar implements ClientModInitializer {
                 hotbarKeys[i] = isPressed;
                 if (isPressed) {
                     long now = Instant.now().toEpochMilli();
-                    if (now - timer[i] < DHModConfig.INSTANCE.doubleTapWindow && ctrlDown == quadCtrlState[i]) {
-                        selectSlot(i, ctrlDown, true);  // 双击
-                    } else {
-                        selectSlot(i, ctrlDown, false); // 单击
-                    }
+                    boolean doubleClick = DHModConfig.INSTANCE.allowDoubleTap
+                            && now - timer[i] < DHModConfig.INSTANCE.doubleTapWindow
+                            && ctrlDown == quadCtrlState[i];
+                    selectSlot(i, ctrlDown, doubleClick);
                     timer[i] = now;
                     quadCtrlState[i] = ctrlDown;
                 }
@@ -329,39 +308,53 @@ public class DoubleHotbar implements ClientModInitializer {
         }
     }
 
+    /**
+     * @param ctrl true 表示 Ctrl+数字：先把右侧区域旋转到下方，再选择该格。
+     * @param doubleClick 双击时把选中的下方格子与上方对应格交换。
+     */
     private void selectSlot(int keyIndex, boolean ctrl, boolean doubleClick) {
         MinecraftClient client = MinecraftClient.getInstance();
         if (client.player == null) return;
 
-        int targetSlot = ctrl ? keyIndex + 9 : keyIndex;
-        boolean oldLeft = extendedHotbarSlot < 9;
-        boolean newLeft = targetSlot < 9;
-
-        if (oldLeft != newLeft) {
+        if (ctrl && !doubleClick) {
             long now = System.currentTimeMillis();
-            if (now - lastBorderSwapTime >= BORDER_SWAP_COOLDOWN) {
-                swapTwoEntireRows(0, 27);
-                leftIsRealHotbar = newLeft;
-                lastBorderSwapTime = now;
-                //client.player.playSound(WOOSH_SOUND_EVENT, 0.01f * DHModConfig.INSTANCE.wooshVolume, 1f);
-            } else {
-                return; // 冷却中无效
+            if (now - lastBorderSwapTime < BORDER_SWAP_COOLDOWN) {
+                return;
             }
+            if (!canModifyInventory()) {
+                return;
+            }
+            rotateGroupsRight();
+            lastBorderSwapTime = now;
         }
 
-        extendedHotbarSlot = targetSlot;
-        client.player.getInventory().setSelectedSlot(targetSlot % 9);
+        extendedHotbarSlot = keyIndex;
+        client.player.getInventory().setSelectedSlot(keyIndex);
 
         if (doubleClick) {
-            swapSelectedSlotWithAbove(); // 双击额外交换
+            swapSelectedSlotWithAbove();
         }
     }
 
+    /** 双击数字键：当前下方选中格与上方对应格交换。 */
+    private void swapSelectedSlotWithAbove() {
+        MinecraftClient client = MinecraftClient.getInstance();
+        if (client.player == null || !canModifyInventory()) return;
+        int slot = extendedHotbarSlot % 9;
+        if (slot < 0) slot = 0;
+        swapSlots(slot, TOP_START + slot);
+        client.player.playSound(WOOSH_SOUND_EVENT, 0.01f * DHModConfig.INSTANCE.wooshVolume, 1f);
+    }
 
     // ==================== 底层槽位操作 ====================
 
+    private static boolean canModifyInventory() {
+        MinecraftClient client = MinecraftClient.getInstance();
+        return client.player != null && client.interactionManager != null && client.currentScreen == null;
+    }
+
     /**
-     * 无条件交换整行物品（包括空位），用于跨边界和R键交换。
+     * 无条件交换整行物品（包括空位）。
      * @param rowAStart 物品栏索引起始（0, 9, 18, 27）
      * @param rowBStart 物品栏索引起始
      */
@@ -378,7 +371,7 @@ public class DoubleHotbar implements ClientModInitializer {
      */
     private static void swapSlots(int slotA, int slotB) {
         MinecraftClient client = MinecraftClient.getInstance();
-        if (client.currentScreen != null||client.interactionManager == null || client.player == null) return;
+        if (client.currentScreen != null || client.interactionManager == null || client.player == null) return;
         ScreenHandler handler = client.player.playerScreenHandler;
         int syncId = handler.syncId;
 
@@ -389,11 +382,9 @@ public class DoubleHotbar implements ClientModInitializer {
         if (DHModConfig.INSTANCE.useSwapForHotbar) {
             boolean aIsHotbar = (slotA >= 0 && slotA <= 8);
             boolean bIsHotbar = (slotB >= 0 && slotB <= 8);
-            if (aIsHotbar != bIsHotbar) { // 一方快捷栏，一方背包
+            if (aIsHotbar != bIsHotbar) {
                 int hotbarSlot = aIsHotbar ? slotA : slotB;
-                //int inventorySlot = aIsHotbar ? slotB : slotA;
                 int screenInventorySlot = aIsHotbar ? screenSlotB : screenSlotA;
-                // SWAP：点击背包槽位，热键栏编号 = hotbarSlot
                 client.interactionManager.clickSlot(syncId, screenInventorySlot, hotbarSlot, SlotActionType.SWAP, client.player);
                 return;
             }
@@ -412,12 +403,9 @@ public class DoubleHotbar implements ClientModInitializer {
         // 0~8  -> 36~44 (快捷栏)
         // 9~35 -> 9~35 (主背包)
         if (invIndex < 9) {
-            return 36 + invIndex;  // 快捷栏槽位
+            return 36 + invIndex;
         } else {
-            return invIndex;       // 主背包槽位
+            return invIndex;
         }
     }
-
-    // ==================== 保留原模组声音等 ====================
-    // 如果需要播声效，可在 swapSlots 中加上判断，这里暂时略去以保持清晰。
 }

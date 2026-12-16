@@ -1,7 +1,7 @@
 package com.sidezbros.double_hotbar.mixin;
 
-import com.sidezbros.double_hotbar.DHModConfig;
 import com.sidezbros.double_hotbar.DoubleHotbar;
+import com.sidezbros.double_hotbar.QuadHotbarLayout;
 import net.minecraft.client.MinecraftClient;
 import net.minecraft.client.Mouse;
 import org.lwjgl.glfw.GLFW;
@@ -16,8 +16,7 @@ public class MouseMixin {
     @Inject(method = "onMouseScroll", at = @At("HEAD"), cancellable = true)
     private void onMouseScroll(long window, double horizontal, double vertical, CallbackInfo ci) {
         MinecraftClient client = MinecraftClient.getInstance();
-        if (DHModConfig.INSTANCE.quadHotbar &&
-            !DHModConfig.INSTANCE.disableMod &&
+        if (QuadHotbarLayout.isActive() &&
             window == client.getWindow().getHandle() &&
             client.currentScreen == null &&
             client.player != null &&

@@ -2,6 +2,7 @@ package com.sidezbros.double_hotbar.mixin;
 
 import com.sidezbros.double_hotbar.DHModConfig;
 import com.sidezbros.double_hotbar.DoubleHotbar;
+import com.sidezbros.double_hotbar.QuadHotbarLayout;
 import net.minecraft.client.gl.RenderPipelines;
 import net.minecraft.client.gui.DrawContext;
 import net.minecraft.client.gui.hud.InGameHud;
@@ -15,6 +16,7 @@ import net.minecraft.util.Arm;
 
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.Shadow;
+import org.spongepowered.asm.mixin.Unique;
 import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
@@ -33,6 +35,8 @@ public abstract class InGameHudMixin {
 	private static Identifier HOTBAR_SELECTION_TEXTURE; // 新增
 	@Shadow 
 	private static Identifier HOTBAR_OFFHAND_LEFT_TEXTURE;
+	@Shadow 
+	private static Identifier HOTBAR_OFFHAND_RIGHT_TEXTURE;
 	@Shadow 
 	private static Identifier HOTBAR_ATTACK_INDICATOR_BACKGROUND_TEXTURE;
 	@Shadow 
@@ -54,108 +58,150 @@ public abstract class InGameHudMixin {
 	}
 
 	/**
-	 * 绘制 2×2 四行快捷栏
+	 * 绘制四重快捷栏：
+	 * 下方 0~8、上方 18~26，左右各一个 3×3 的侧边区域（左 27~35、右 9~17）。
+	 * 下方 0~8 永远是真实快捷栏，高亮始终在下方。
 	 */
 	private void renderQuadHotbar(DrawContext context, RenderTickCounter tickCounter) {
 		PlayerEntity player = getCameraPlayer();
-		if (player == null||DHModConfig.INSTANCE.disableMod) return;
+		if (player == null || DHModConfig.INSTANCE.disableMod) return;
 
-		boolean leftHanded = player.getMainArm() == Arm.LEFT;
+		MinecraftClient client = MinecraftClient.getInstance();
+		Arm offhandArm = player.getMainArm().getOpposite();
 		int screenWidth = context.getScaledWindowWidth();
 		int screenHeight = context.getScaledWindowHeight();
 
-		// 两列紧贴，无缝隙
-		int totalWidth = 181 * 2;
-		int leftX = screenWidth / 2 - totalWidth / 2;
-		int rightX = leftX + 181;
+		float hotbarX = QuadHotbarLayout.getHotbarX(screenWidth);
+		float bottomY = QuadHotbarLayout.getBottomY(screenHeight);
+		float topY = QuadHotbarLayout.getTopY(screenHeight);
+		float sideSize = QuadHotbarLayout.getSideSize();
+		float cellSize = QuadHotbarLayout.getSideCellSize();
+		float leftSideX = QuadHotbarLayout.getLeftSideX(screenWidth);
+		float rightSideX = QuadHotbarLayout.getRightSideX(screenWidth);
 
-		int bottomY = screenHeight - 21 - DHModConfig.INSTANCE.shift;
-		int topY = bottomY - 21;
+		int hotbarXi = Math.round(hotbarX);
+		int bottomYi = Math.round(bottomY);
+		int topYi = Math.round(topY);
 
-		int realHotbarY = bottomY;   // 默认在下面
-		int extraY = topY;           // 额外行在上面
-		if (DHModConfig.INSTANCE.reverseBars) {
-			realHotbarY = topY;
-			extraY = bottomY;
-		}
-
-		// 上半固定行
-		renderHotbarRow(context, tickCounter, player, 18, leftX, extraY, false, -1);
-		renderHotbarRow(context, tickCounter, player, 9, rightX, extraY, false, -1);
-
-		// 下半动态行
-		boolean leftReal = DoubleHotbar.leftIsRealHotbar;
 		int highlightSlot = DoubleHotbar.extendedHotbarSlot % 9;
+		if (highlightSlot < 0) highlightSlot = 0;
 
-		int bottomLeftStart = leftReal ? 0 : 27;
-		int bottomRightStart = leftReal ? 27 : 0;
+		// ---- 背景：侧边 3×3 与中间上下两行 ----
+		renderSideGridBackground(context, leftSideX, topY, cellSize);
+		renderSideGridBackground(context, rightSideX, topY, cellSize);
+		context.drawGuiTexture(RenderPipelines.GUI_TEXTURED, HOTBAR_TEXTURE, hotbarXi, topYi, 182, 22);
+		context.drawGuiTexture(RenderPipelines.GUI_TEXTURED, HOTBAR_TEXTURE, hotbarXi, bottomYi, 182, 22);
 
-		renderHotbarRow(context, tickCounter, player, bottomLeftStart, leftX, realHotbarY, leftReal, highlightSlot);
-		renderHotbarRow(context, tickCounter, player, bottomRightStart, rightX, realHotbarY, !leftReal, highlightSlot);
-
-		// ---- 副手物品绘制（带背景框） ----
+		// ---- 副手槽位背景（放在左右 3×3 区域之外） ----
 		ItemStack offhand = player.getOffHandStack();
+		int offhandBgX = 0;
+		int offhandItemX = 0;
+		int offhandBgY = bottomYi - 1;
 		if (!offhand.isEmpty()) {
-			//int offhandX = leftX - 29;      // 左列左侧 29 像素
-			// 副手位置
-			int offhandX;
-			if (leftHanded) {
-				offhandX = rightX + 182 + 9; // 右列右侧，间距9
+			if (offhandArm == Arm.LEFT) {
+				// 副手在左侧：紧贴左侧 3×3 区域的左边缘
+				offhandBgX = Math.round(leftSideX) - 29;
+				offhandItemX = offhandBgX + 3;
+				context.drawGuiTexture(RenderPipelines.GUI_TEXTURED, HOTBAR_OFFHAND_LEFT_TEXTURE,
+						offhandBgX, offhandBgY, 29, 24);
 			} else {
-				offhandX = leftX - 29;           // 原位置
+				// 副手在右侧：紧贴右侧 3×3 区域的右边缘
+				offhandBgX = Math.round(rightSideX + sideSize);
+				offhandItemX = offhandBgX + 10;
+				context.drawGuiTexture(RenderPipelines.GUI_TEXTURED, HOTBAR_OFFHAND_RIGHT_TEXTURE,
+						offhandBgX, offhandBgY, 29, 24);
 			}
-			int offhandY = realHotbarY + 5;     // 与快捷栏物品垂直对齐
-
-			// 1. 绘制副手槽位背景（29x24）
-			context.drawGuiTexture(RenderPipelines.GUI_TEXTURED, HOTBAR_OFFHAND_LEFT_TEXTURE,
-					offhandX - 1, offhandY - 6, 29, 24);
-
-			// 2. 绘制副手物品
-			renderHotbarItem(context, offhandX+2, offhandY-2, tickCounter, player, offhand, 0);
 		}
-		// ---- 攻击指示器（进度条模式）绘制 ----
-		MinecraftClient client = MinecraftClient.getInstance();
+
+		// ---- 区域外圈彩色边框（颜色是物品组标记） ----
+		DHModConfig config = DHModConfig.INSTANCE;
+		drawRegionBorder(context, hotbarX, bottomY, hotbarX + QuadHotbarLayout.ROW_WIDTH,
+				bottomY + QuadHotbarLayout.ROW_HEIGHT, config.quadBottomColor);
+		drawRegionBorder(context, hotbarX, topY, hotbarX + QuadHotbarLayout.ROW_WIDTH,
+				topY + QuadHotbarLayout.ROW_HEIGHT, config.quadTopColor);
+		drawRegionBorder(context, leftSideX, topY, leftSideX + sideSize, topY + sideSize,
+				config.quadLeftColor);
+		drawRegionBorder(context, rightSideX, topY, rightSideX + sideSize, topY + sideSize,
+				config.quadRightColor);
+
+		// 高亮只画在下方真实快捷栏
+		context.drawGuiTexture(RenderPipelines.GUI_TEXTURED, HOTBAR_SELECTION_TEXTURE,
+				hotbarXi + highlightSlot * 20 - 1, bottomYi - 1, 24, 23);
+
+		// ---- 物品 ----
+		int seed = 1;
+		seed = renderItems(context, tickCounter, player, QuadHotbarLayout.TOP_START,
+				hotbarXi, topYi, false, -1, seed);
+		seed = renderItems(context, tickCounter, player, QuadHotbarLayout.BOTTOM_START,
+				hotbarXi, bottomYi, true, highlightSlot, seed);
+		seed = renderSideItems(context, tickCounter, player, leftSideX, topY, cellSize,
+				QuadHotbarLayout.LEFT_START, seed);
+		seed = renderSideItems(context, tickCounter, player, rightSideX, topY, cellSize,
+				QuadHotbarLayout.RIGHT_START, seed);
+
+		if (!offhand.isEmpty()) {
+			renderHotbarItem(context, offhandItemX, offhandBgY + 4, tickCounter, player, offhand, seed);
+		}
+
+		// ---- 攻击指示器（放在左右 3×3 区域之外） ----
 		if (client.options.getAttackIndicator().getValue() == AttackIndicator.HOTBAR) {
 			float cooldown = player.getAttackCooldownProgress(0.0F);
 			if (cooldown < 1.0F) {
-				//int indicatorX = rightX + 182 + 6;  // 右快捷栏右边缘 + 间距
-				// 攻击指示器位置（进度条模式）
 				int indicatorX;
-				if (leftHanded) {
-					indicatorX = leftX - 26;
+				if (offhandArm == Arm.RIGHT) {
+					// 左手持械：指示器在最左侧
+					indicatorX = Math.round(leftSideX) - 22;
 				} else {
-					indicatorX = rightX + 182 + 6;   // 原位置
+					indicatorX = Math.round(rightSideX + sideSize) + 6;
 				}
-				int indicatorY = realHotbarY + 3;//context.getScaledWindowHeight() - 20 - DHModConfig.INSTANCE.shift;
-
-				int progressHeight = (int)(cooldown * 19.0F);
-				// 背景 (18x18)
+				int indicatorY = bottomYi + 2;
+				int progressHeight = (int) (cooldown * 19.0F);
 				context.drawGuiTexture(RenderPipelines.GUI_TEXTURED, HOTBAR_ATTACK_INDICATOR_BACKGROUND_TEXTURE,
 						indicatorX, indicatorY, 18, 18);
-				// 进度条 (从下往上)
 				context.drawGuiTexture(RenderPipelines.GUI_TEXTURED, HOTBAR_ATTACK_INDICATOR_PROGRESS_TEXTURE,
-						18, 18,                                      // 纹理尺寸
-						0, 18 - progressHeight,                      // UV 起点
-						indicatorX, indicatorY + 18 - progressHeight, // 屏幕绘制位置
+						18, 18,
+						0, 18 - progressHeight,
+						indicatorX, indicatorY + 18 - progressHeight,
 						18, progressHeight);
 			}
 		}
 	}
 
-	private void renderHotbarRow(DrawContext context, RenderTickCounter tickCounter, PlayerEntity player,
-								int startIndex, int x, int y, boolean isActiveRow, int highlightSlot) {
-		// 绘制行背景（182×22）
-		context.drawGuiTexture(RenderPipelines.GUI_TEXTURED, HOTBAR_TEXTURE, x, y, 182, 22);
+	/**
+	 * 画一个 3×3 的侧边格子背景。
+	 * 1.21.9 的快捷栏是一整张 182×22 精灵，这里从精灵里取出单个 20×20 格子，
+	 * 再按格子大小缩放绘制，避免压缩整条 9 格快捷栏。
+	 */
+	@Unique
+	private void renderSideGridBackground(DrawContext context, float x, float y, float cellSize) {
+		float scale = cellSize / 20.0f;
+		for (int row = 0; row < 3; row++) {
+			for (int col = 0; col < 3; col++) {
+				context.getMatrices().pushMatrix();
+				context.getMatrices().translate(x + col * cellSize, y + row * cellSize);
+				context.getMatrices().scale(scale, scale);
+				context.drawGuiTexture(RenderPipelines.GUI_TEXTURED, HOTBAR_TEXTURE,
+						182, 22,
+						1, 1,
+						0, 0,
+						20, 20);
+				context.getMatrices().popMatrix();
+			}
+		}
+	}
 
-		int seed = 1;
+	/** Draw items for a hotbar row. */
+	@Unique
+	private int renderItems(DrawContext context, RenderTickCounter tickCounter, PlayerEntity player,
+							int startIndex, int x, int y,
+							boolean isActiveRow, int highlightSlot, int seed) {
 		for (int slot = 0; slot < 9; slot++) {
 			int itemX = x + slot * 20 + 3;
 			int itemY = y + 3;
 			ItemStack stack = player.getInventory().getStack(startIndex + slot);
 			if (!stack.isEmpty()) {
-				// 原版方法会自动绘制冷却遮罩，无需手动处理
 				renderHotbarItem(context, itemX, itemY, tickCounter, player, stack, seed++);
-				// --- 新增：攻击指示器进度条（仅活跃行的选中槽，且设置开启） ---
+				// 选中格的冷却遮罩
 				if (isActiveRow && slot == highlightSlot) {
 					MinecraftClient client = MinecraftClient.getInstance();
 					if (client.options.getAttackIndicator().getValue() == AttackIndicator.HOTBAR) {
@@ -170,13 +216,41 @@ public abstract class InGameHudMixin {
 				}
 			}
 		}
+		return seed;
+	}
 
-		// 高亮选择框（仅活跃行）
-		if (isActiveRow && highlightSlot >= 0 && highlightSlot < 9) {
-			int selX = x + highlightSlot * 20 - 1;
-			int selY = y - 1;
-			context.drawGuiTexture(RenderPipelines.GUI_TEXTURED, HOTBAR_SELECTION_TEXTURE, selX, selY, 24, 23);
+	/** Draws items for one 3x3 side region, scaled down together with its slots. */
+	@Unique
+	private int renderSideItems(DrawContext context, RenderTickCounter tickCounter, PlayerEntity player,
+								float x, float y, float cellSize, int startIndex, int seed) {
+		float scale = cellSize / 20.0f;
+		for (int row = 0; row < 3; row++) {
+			for (int col = 0; col < 3; col++) {
+				ItemStack stack = player.getInventory().getStack(startIndex + row * 3 + col);
+				if (!stack.isEmpty()) {
+					context.getMatrices().pushMatrix();
+					context.getMatrices().translate(x + col * cellSize, y + row * cellSize);
+					context.getMatrices().scale(scale, scale);
+					renderHotbarItem(context, 3, 3, tickCounter, player, stack, seed++);
+					context.getMatrices().popMatrix();
+				}
+			}
 		}
+		return seed;
+	}
+
+	/** Draws a 2px translucent frame just inside the outer edge of a region. */
+	@Unique
+	private void drawRegionBorder(DrawContext context, float x1, float y1, float x2, float y2, int rgb) {
+		int color = 0xB0000000 | (rgb & 0xFFFFFF);
+		int ix1 = Math.round(x1);
+		int iy1 = Math.round(y1);
+		int ix2 = Math.round(x2);
+		int iy2 = Math.round(y2);
+		context.fill(ix1, iy1, ix2, iy1 + 2, color);
+		context.fill(ix1, iy2 - 2, ix2, iy2, color);
+		context.fill(ix1, iy1 + 2, ix1 + 2, iy2 - 2, color);
+		context.fill(ix2 - 2, iy1 + 2, ix2, iy2 - 2, color);
 	}
 
     // ============= 状态栏位置调整 =============
@@ -273,7 +347,6 @@ public abstract class InGameHudMixin {
 				}
 			}
 			if (DHModConfig.INSTANCE.reverseBars) {
-				//context.getMatrices().translate(0, -shiftY);   // 恢复矩阵
 				reverseShifted = false;
 			}
 		}

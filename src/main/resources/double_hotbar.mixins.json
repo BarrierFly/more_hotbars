@@ -2,14 +2,17 @@
   "required": true,
   "minVersion": "0.8",
   "package": "com.sidezbros.double_hotbar.mixin",
-  "compatibilityLevel": "JAVA_16",
+  "compatibilityLevel": "JAVA_21",
   "mixins": [
   ],
   "client": [
   	"InGameHudMixin",
   	"AbstractClientPlayerEntityMixin",
     "MouseMixin",
-    "HandledScreenMixin"
+    "HandledScreenMixin",
+    "ChatHudMixin",
+    "SubtitlesHudMixin",
+    "SubtitleEntryAccessor"
   ],
   "injectors": {
     "defaultRequire": 1

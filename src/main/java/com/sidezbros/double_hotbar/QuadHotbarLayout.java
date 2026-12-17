@@ -76,6 +76,7 @@ public final class QuadHotbarLayout {
             return 0.0f;
         }
 
+        float shift = 0.0f;
         if (DHModConfig.INSTANCE.quadHotbar) {
             boolean intersects = false;
             for (Rect region : getRegions(scaledWidth, scaledHeight)) {
@@ -84,21 +85,37 @@ public final class QuadHotbarLayout {
                     break;
                 }
             }
-            if (!intersects) {
-                return 0.0f;
+            if (intersects) {
+                shift = Math.max(offset, y2 - getTopY(scaledHeight));
             }
         } else {
             float hotbarX = getHotbarX(scaledWidth);
             float topY = getTopY(scaledHeight);
             boolean intersects = x1 < hotbarX + ROW_WIDTH && x2 > hotbarX
                     && y1 < scaledHeight && y2 > topY;
-            if (!intersects) {
-                return 0.0f;
+            if (intersects) {
+                shift = Math.max(offset, y2 - topY);
             }
         }
 
-        float topY = getTopY(scaledHeight);
-        return Math.max(offset, y2 - topY);
+        // In gamemodes without status bars (creative), vanilla draws the held item
+        // tooltip 14px lower than in survival. After our HUD offset it can collide with
+        // foreign HUDs sitting above the hotbar, so reserve its actual screen area too.
+        if (client.interactionManager != null && !client.interactionManager.hasStatusBars()) {
+            float tooltipTop = scaledHeight - 47.0f - offset;
+            float tooltipBottom = tooltipTop + 13.0f;
+            float hotbarX = getHotbarX(scaledWidth);
+            boolean horizontalOverlap = x1 < hotbarX + ROW_WIDTH && x2 > hotbarX;
+            if (horizontalOverlap) {
+                float finalTop = y1 - shift;
+                float finalBottom = y2 - shift;
+                if (finalTop < tooltipBottom && finalBottom > tooltipTop) {
+                    // Move above the tooltip background with a 2px gap.
+                    shift = Math.max(shift, y2 - tooltipTop + 2.0f);
+                }
+            }
+        }
+        return shift;
     }
 
     public static float getHotbarX(int scaledWidth) {

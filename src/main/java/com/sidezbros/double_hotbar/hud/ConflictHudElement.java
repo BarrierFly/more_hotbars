@@ -39,12 +39,12 @@ public final class ConflictHudElement implements HudElement {
             context.getMatrices().pushMatrix();
             context.getMatrices().translate(0.0f, -appliedShift);
         }
-        HudBounds.begin();
+        HudBounds.beginOwner(this);
         HudBounds bounds;
         try {
             delegate.render(context, tickCounter);
         } finally {
-            bounds = HudBounds.end();
+            bounds = HudBounds.endOwner();
             if (appliedShift > 0.0f) {
                 context.getMatrices().popMatrix();
             }
@@ -57,7 +57,7 @@ public final class ConflictHudElement implements HudElement {
             float x2 = bounds.getMaxX();
             float y1 = bounds.getMinY() + appliedShift;
             float y2 = bounds.getMaxY() + appliedShift;
-            shift = QuadHotbarLayout.getForeignHudConflictShift(x1, y1, x2, y2);
+            shift = HudBounds.getAvoidShift(this, x1, y1, x2, y2);
         } else {
             shift = 0.0f;
         }

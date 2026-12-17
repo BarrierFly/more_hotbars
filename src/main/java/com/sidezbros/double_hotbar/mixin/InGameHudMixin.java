@@ -4,6 +4,7 @@ import com.sidezbros.double_hotbar.DHModConfig;
 import com.sidezbros.double_hotbar.DoubleHotbar;
 import com.sidezbros.double_hotbar.QuadHotbarAnimation;
 import com.sidezbros.double_hotbar.QuadHotbarLayout;
+import com.sidezbros.double_hotbar.hud.HudBounds;
 import net.minecraft.client.gl.RenderPipelines;
 import net.minecraft.client.gui.DrawContext;
 import net.minecraft.client.gui.hud.InGameHud;
@@ -333,7 +334,27 @@ public abstract class InGameHudMixin {
 		context.fill(ix2 - 2, iy1 + 2, ix2, iy2 - 2, color);
 	}
 
-    // ============= 快捷栏上方 HUD 位置调整 =============
+    // ============= 快捷栏上方 HUD 位置调整与冲突检测 =============
+	@Inject(method = "render", at = @At("HEAD"))
+	private void quad$beginHudFrame(DrawContext context, RenderTickCounter tickCounter, CallbackInfo ci) {
+		HudBounds.beginFrame();
+	}
+
+	@Inject(method = "render", at = @At("RETURN"))
+	private void quad$endHudFrame(DrawContext context, RenderTickCounter tickCounter, CallbackInfo ci) {
+		HudBounds.endFrame();
+	}
+
+	@Inject(method = "renderHeldItemTooltip", at = @At("HEAD"))
+	private void quad$beginTooltipCapture(DrawContext context, CallbackInfo ci) {
+		HudBounds.beginOwner(HudBounds.TOOLTIP_OWNER);
+	}
+
+	@Inject(method = "renderHeldItemTooltip", at = @At("RETURN"))
+	private void quad$endTooltipCapture(DrawContext context, CallbackInfo ci) {
+		HudBounds.endOwner();
+	}
+
 	/** 快捷栏上方所有 HUD 元素统一上移的像素数；未启用或旁观者模式下为 0。 */
 	@Unique
 	private int quad$getVerticalOffset() {

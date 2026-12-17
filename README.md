@@ -22,6 +22,7 @@
 4. **物品组颜色** – 每个区域外圈有一层半透明颜色边框标记物品组，颜色随物品组一起旋转/互换，并保存在配置文件中。
 5. **切换动画** – 滚动越界、短按 `R` 或双击数字键时，物品以匀速飞向目标格子并同步缩放；彩色边框的四个角匀速飞向新区域，飞行过程中边框透明化（默认 70%），时长默认 0.2 秒。
 6. **保留原双重快捷栏全部功能** – 双行模式下的长按交换、双击窗口、音效等完全可用。
+7. **HUD 避让** – 状态栏、坐骑生命/跳跃条、经验条与等级、手持物品名称提示、动作栏文字会自动上移；聊天栏与字幕在会与快捷栏区域重叠时也会上移。
 
 ### 布局说明
 > 　　　　上方：18–26（绿）
@@ -89,6 +90,7 @@ It retains **all** original Double Hotbar features while adding a new ring-shape
 4. **Group colours** – A translucent coloured frame around each region marks its item group. Colours rotate/swap with their groups and persist in the config file.
 5. **Switch animation** – When scrolling across an edge, short-pressing `R` or double-tapping a number key, items fly to their target slots at constant speed while their scale changes in sync. The four corners of each coloured frame fly to the new region and the frame becomes transparent while moving (70% by default). The default duration is 0.2 s.
 6. **All original Double Hotbar features** – double‑bar mode, hold‑to‑swap, double‑tap window, sound effects, etc. remain functional.
+7. **HUD avoidance** – Status bars, mount health/jump bars, experience bar and level, held item name tooltip, and action bar text are shifted upwards; chat and subtitles also move up when they would overlap the hotbar regions.
 
 ### Layout
 

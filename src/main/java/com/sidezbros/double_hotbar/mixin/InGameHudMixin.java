@@ -10,6 +10,7 @@ import net.minecraft.client.gui.DrawableHelper;
 import net.minecraft.client.gui.hud.InGameHud;
 import net.minecraft.client.option.AttackIndicator;
 import net.minecraft.client.util.math.MatrixStack;
+import net.minecraft.entity.JumpingMount;
 import net.minecraft.entity.player.PlayerEntity;
 import net.minecraft.item.ItemStack;
 import net.minecraft.util.Arm;
@@ -19,7 +20,9 @@ import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.Shadow;
 import org.spongepowered.asm.mixin.Unique;
 import org.spongepowered.asm.mixin.injection.At;
+import org.spongepowered.asm.mixin.injection.Constant;
 import org.spongepowered.asm.mixin.injection.Inject;
+import org.spongepowered.asm.mixin.injection.ModifyConstant;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 
 @Mixin(InGameHud.class)
@@ -342,28 +345,108 @@ public abstract class InGameHudMixin extends DrawableHelper {
 		}
 	}
 
-	// ============= 状态栏位置调整 =============
-	@Inject(method = "renderStatusBars", at = @At("HEAD"))
-	public void shiftStatusBars(MatrixStack matrices, CallbackInfo info) {
+	// ============= 快捷栏上方 HUD 位置调整 =============
+	/** 快捷栏上方所有 HUD 元素统一上移的像素数；未启用或旁观者模式下为 0。 */
+	@Unique
+	private int quad$getVerticalOffset() {
 		if (DHModConfig.INSTANCE.displayDoubleHotbar && !DHModConfig.INSTANCE.disableMod
 				&& getCameraPlayer() != null && !getCameraPlayer().isSpectator()) {
-			int offset;
 			if (DHModConfig.INSTANCE.quadHotbar) {
-				offset = DHModConfig.INSTANCE.shift + 22;
-			} else {
-				offset = 21 + DHModConfig.INSTANCE.shift;
+				return DHModConfig.INSTANCE.shift + 22;
 			}
+			return 21 + DHModConfig.INSTANCE.shift;
+		}
+		return 0;
+	}
+
+	@Inject(method = "renderStatusBars", at = @At("HEAD"))
+	public void shiftStatusBars(MatrixStack matrices, CallbackInfo info) {
+		int offset = quad$getVerticalOffset();
+		if (offset > 0) {
 			matrices.push();
 			matrices.translate(0, -offset, 0);
 		}
 	}
 
-	@Inject(method = "renderStatusBars", at = @At("TAIL"))
+	@Inject(method = "renderStatusBars", at = @At("RETURN"))
 	public void returnStatusBars(MatrixStack matrices, CallbackInfo info) {
-		if (DHModConfig.INSTANCE.displayDoubleHotbar && !DHModConfig.INSTANCE.disableMod
-				&& getCameraPlayer() != null && !getCameraPlayer().isSpectator()) {
+		if (quad$getVerticalOffset() > 0) {
 			matrices.pop();
 		}
+	}
+
+	@Inject(method = "renderMountHealth", at = @At("HEAD"))
+	public void shiftMountHealth(MatrixStack matrices, CallbackInfo info) {
+		int offset = quad$getVerticalOffset();
+		if (offset > 0) {
+			matrices.push();
+			matrices.translate(0, -offset, 0);
+		}
+	}
+
+	@Inject(method = "renderMountHealth", at = @At("RETURN"))
+	public void returnMountHealth(MatrixStack matrices, CallbackInfo info) {
+		if (quad$getVerticalOffset() > 0) {
+			matrices.pop();
+		}
+	}
+
+	@Inject(method = "renderMountJumpBar", at = @At("HEAD"))
+	public void shiftMountJumpBar(JumpingMount mount, MatrixStack matrices, int x, CallbackInfo info) {
+		int offset = quad$getVerticalOffset();
+		if (offset > 0) {
+			matrices.push();
+			matrices.translate(0, -offset, 0);
+		}
+	}
+
+	@Inject(method = "renderMountJumpBar", at = @At("RETURN"))
+	public void returnMountJumpBar(JumpingMount mount, MatrixStack matrices, int x, CallbackInfo info) {
+		if (quad$getVerticalOffset() > 0) {
+			matrices.pop();
+		}
+	}
+
+	@Inject(method = "renderExperienceBar", at = @At("HEAD"))
+	public void shiftExperienceBar(MatrixStack matrices, int x, CallbackInfo info) {
+		int offset = quad$getVerticalOffset();
+		if (offset > 0) {
+			matrices.push();
+			matrices.translate(0, -offset, 0);
+		}
+	}
+
+	@Inject(method = "renderExperienceBar", at = @At("RETURN"))
+	public void returnExperienceBar(MatrixStack matrices, int x, CallbackInfo info) {
+		if (quad$getVerticalOffset() > 0) {
+			matrices.pop();
+		}
+	}
+
+	@Inject(method = "renderHeldItemTooltip", at = @At("HEAD"))
+	public void shiftHeldItemTooltip(MatrixStack matrices, CallbackInfo info) {
+		int offset = quad$getVerticalOffset();
+		if (offset > 0) {
+			matrices.push();
+			matrices.translate(0, -offset, 0);
+		}
+	}
+
+	@Inject(method = "renderHeldItemTooltip", at = @At("RETURN"))
+	public void returnHeldItemTooltip(MatrixStack matrices, CallbackInfo info) {
+		if (quad$getVerticalOffset() > 0) {
+			matrices.pop();
+		}
+	}
+
+	/**
+	 * 动作栏文字（overlayMessage）直接画在 render 方法里，其 Y 坐标为
+	 * {@code scaledHeight - 68}；把常量 68 增大 offset 即可让文字与背景整体上移。
+	 */
+	@ModifyConstant(method = "render", constant = @Constant(intValue = 68))
+	private int shiftOverlayMessageY(int yOffset) {
+		int offset = quad$getVerticalOffset();
+		return offset > 0 ? yOffset + offset : yOffset;
 	}
 
 }

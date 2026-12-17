@@ -12,7 +12,9 @@
     "HandledScreenMixin",
     "ChatHudMixin",
     "SubtitlesHudMixin",
-    "SubtitleEntryAccessor"
+    "SubtitleEntryAccessor",
+    "HudElementRegistryMixin",
+    "GuiRenderStateMixin"
   ],
   "injectors": {
     "defaultRequire": 1

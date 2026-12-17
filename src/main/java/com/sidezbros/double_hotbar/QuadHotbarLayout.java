@@ -38,6 +38,69 @@ public final class QuadHotbarLayout {
         return client.player != null && !client.player.isSpectator() && !client.options.hudHidden;
     }
 
+    /**
+     * Vertical offset (in GUI-scaled pixels) applied to vanilla HUD elements above the
+     * extra hotbar rows. Returns 0 when extra hotbars are disabled, the player is a
+     * spectator, or the HUD is hidden.
+     */
+    public static int getHudVerticalOffset() {
+        DHModConfig config = DHModConfig.INSTANCE;
+        if (config == null || !config.displayDoubleHotbar || config.disableMod) {
+            return 0;
+        }
+        net.minecraft.client.MinecraftClient client = net.minecraft.client.MinecraftClient.getInstance();
+        if (client == null || client.player == null || client.player.isSpectator() || client.options.hudHidden) {
+            return 0;
+        }
+        return config.quadHotbar ? config.shift + 22 : config.shift + 21;
+    }
+
+    /**
+     * Returns how far a HUD rectangle has to move upwards so that it sits above the
+     * hotbar rows without colliding with them. Conflicting elements move by the same
+     * offset as vanilla status bars so their relative layout stays intact; elements
+     * already clear of the hotbar (or full-screen overlays) return 0.
+     */
+    public static float getForeignHudConflictShift(float x1, float y1, float x2, float y2) {
+        int offset = getHudVerticalOffset();
+        if (offset <= 0 || x1 >= x2 || y1 >= y2) {
+            return 0.0f;
+        }
+
+        net.minecraft.client.MinecraftClient client = net.minecraft.client.MinecraftClient.getInstance();
+        int scaledWidth = client.getWindow().getScaledWidth();
+        int scaledHeight = client.getWindow().getScaledHeight();
+
+        // Do not move full-screen overlays/vignettes as a whole.
+        if ((x2 - x1) >= scaledWidth * 0.85f && (y2 - y1) >= scaledHeight * 0.85f) {
+            return 0.0f;
+        }
+
+        if (DHModConfig.INSTANCE.quadHotbar) {
+            boolean intersects = false;
+            for (Rect region : getRegions(scaledWidth, scaledHeight)) {
+                if (region.intersects(x1, y1, x2, y2)) {
+                    intersects = true;
+                    break;
+                }
+            }
+            if (!intersects) {
+                return 0.0f;
+            }
+        } else {
+            float hotbarX = getHotbarX(scaledWidth);
+            float topY = getTopY(scaledHeight);
+            boolean intersects = x1 < hotbarX + ROW_WIDTH && x2 > hotbarX
+                    && y1 < scaledHeight && y2 > topY;
+            if (!intersects) {
+                return 0.0f;
+            }
+        }
+
+        float topY = getTopY(scaledHeight);
+        return Math.max(offset, y2 - topY);
+    }
+
     public static float getHotbarX(int scaledWidth) {
         // Match vanilla's integer centring (scaledWidth / 2 - 91).
         return scaledWidth / 2 - ROW_WIDTH / 2;

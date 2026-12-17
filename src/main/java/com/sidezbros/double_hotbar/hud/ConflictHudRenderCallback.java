@@ -37,12 +37,12 @@ public final class ConflictHudRenderCallback implements HudRenderCallback {
         if (appliedShift > 0.0f) {
             matrices.translate(0.0, -appliedShift, 0.0);
         }
-        HudBounds.begin();
+        HudBounds.beginOwner(this);
         HudBounds bounds;
         try {
             delegate.onHudRender(matrices, tickDelta);
         } finally {
-            bounds = HudBounds.end();
+            bounds = HudBounds.endOwner();
             matrices.pop();
         }
         if (bounds != null && bounds.hasBounds()) {
@@ -52,7 +52,7 @@ public final class ConflictHudRenderCallback implements HudRenderCallback {
             float x2 = bounds.getMaxX();
             float y1 = bounds.getMinY() + appliedShift;
             float y2 = bounds.getMaxY() + appliedShift;
-            shift = QuadHotbarLayout.getForeignHudConflictShift(x1, y1, x2, y2);
+            shift = HudBounds.getAvoidShift(this, x1, y1, x2, y2);
         } else {
             shift = 0.0f;
         }

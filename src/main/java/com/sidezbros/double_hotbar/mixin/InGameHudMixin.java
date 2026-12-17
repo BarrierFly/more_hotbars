@@ -5,6 +5,7 @@ import com.sidezbros.double_hotbar.DHModConfig;
 import com.sidezbros.double_hotbar.DoubleHotbar;
 import com.sidezbros.double_hotbar.QuadHotbarAnimation;
 import com.sidezbros.double_hotbar.QuadHotbarLayout;
+import com.sidezbros.double_hotbar.hud.HudBounds;
 import net.minecraft.client.MinecraftClient;
 import net.minecraft.client.gui.DrawableHelper;
 import net.minecraft.client.gui.hud.InGameHud;
@@ -424,8 +425,19 @@ public abstract class InGameHudMixin extends DrawableHelper {
 		}
 	}
 
+	@Inject(method = "render", at = @At("HEAD"))
+	public void quad$beginHudFrame(MatrixStack matrices, float tickDelta, CallbackInfo info) {
+		HudBounds.beginFrame();
+	}
+
+	@Inject(method = "render", at = @At("RETURN"))
+	public void quad$endHudFrame(MatrixStack matrices, float tickDelta, CallbackInfo info) {
+		HudBounds.endFrame();
+	}
+
 	@Inject(method = "renderHeldItemTooltip", at = @At("HEAD"))
 	public void shiftHeldItemTooltip(MatrixStack matrices, CallbackInfo info) {
+		HudBounds.beginOwner(HudBounds.TOOLTIP_OWNER);
 		int offset = quad$getVerticalOffset();
 		if (offset > 0) {
 			matrices.push();
@@ -438,6 +450,7 @@ public abstract class InGameHudMixin extends DrawableHelper {
 		if (quad$getVerticalOffset() > 0) {
 			matrices.pop();
 		}
+		HudBounds.endOwner();
 	}
 
 	/**

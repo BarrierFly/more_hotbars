@@ -183,20 +183,21 @@ public abstract class InGameHudMixin {
 
 	/**
 	 * 画一个 3×3 的侧边格子背景。
-	 * 1.21.9 的快捷栏是一整张 182×22 精灵，这里从精灵里取出单个 20×20 格子，
-	 * 再按格子大小缩放绘制，避免压缩整条 9 格快捷栏。
+	 * 1.21.9 的快捷栏是一整张 182×22 精灵，这里按格子次序从精灵里取出对应的
+	 * 单个 20×20 格子，再按格子大小缩放绘制，避免压缩整条 9 格快捷栏。
 	 */
 	@Unique
 	private void renderSideGridBackground(DrawContext context, float x, float y, float cellSize) {
 		float scale = cellSize / 20.0f;
 		for (int row = 0; row < 3; row++) {
 			for (int col = 0; col < 3; col++) {
+				int slot = row * 3 + col;
 				context.getMatrices().pushMatrix();
 				context.getMatrices().translate(x + col * cellSize, y + row * cellSize);
 				context.getMatrices().scale(scale, scale);
 				context.drawGuiTexture(RenderPipelines.GUI_TEXTURED, HOTBAR_TEXTURE,
 						182, 22,
-						1, 1,
+						1 + slot * 20, 1,
 						0, 0,
 						20, 20);
 				context.getMatrices().popMatrix();

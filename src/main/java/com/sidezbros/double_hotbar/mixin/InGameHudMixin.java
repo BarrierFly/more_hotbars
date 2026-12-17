@@ -23,7 +23,9 @@ import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 import net.minecraft.client.MinecraftClient;
 import net.minecraft.entity.attribute.EntityAttributes;
+import org.spongepowered.asm.mixin.injection.Constant;
 import org.spongepowered.asm.mixin.injection.ModifyArg;
+import org.spongepowered.asm.mixin.injection.ModifyConstant;
 
 @Mixin(InGameHud.class)
 public abstract class InGameHudMixin {
@@ -330,36 +332,48 @@ public abstract class InGameHudMixin {
 		context.fill(ix2 - 2, iy1 + 2, ix2, iy2 - 2, color);
 	}
 
-    // ============= 状态栏位置调整 =============
+    // ============= 快捷栏上方 HUD 位置调整 =============
+	/** 快捷栏上方所有 HUD 元素统一上移的像素数；未启用或旁观者模式下为 0。 */
+	@Unique
+	private int quad$getVerticalOffset() {
+		if (DHModConfig.INSTANCE.displayDoubleHotbar && !DHModConfig.INSTANCE.disableMod
+				&& getCameraPlayer() != null && !getCameraPlayer().isSpectator()) {
+			if (DHModConfig.INSTANCE.quadHotbar) {
+				return DHModConfig.INSTANCE.shift + 22;
+			}
+			return 21 + DHModConfig.INSTANCE.shift;
+		}
+		return 0;
+	}
+
     @Inject(method = "renderMainHud", at = @At(value = "INVOKE",
         target = "Lnet/minecraft/client/network/ClientPlayerInteractionManager;hasStatusBars()Z"))
 	public void shiftStatusBars(DrawContext context, RenderTickCounter tickCounter, CallbackInfo info) {
-		if (DHModConfig.INSTANCE.displayDoubleHotbar && !DHModConfig.INSTANCE.disableMod
-				&& getCameraPlayer() != null && !getCameraPlayer().isSpectator()) {
+		int offset = quad$getVerticalOffset();
+		if (offset > 0) {
 			// 快捷栏向上移动了 shift 像素，同时快捷栏本身增高了 22 像素（多出一行），
-			// 所以状态栏必须上移 shift + 22，才能避免重叠。
-			int offset;
-			if (DHModConfig.INSTANCE.quadHotbar) {
-				offset = DHModConfig.INSTANCE.shift + 22;   // 四行
-			} else {
-				offset = 21 + DHModConfig.INSTANCE.shift;
-			}
+			// 所以状态栏、经验条/坐骑条、物品名称提示必须整体上移 shift + 22。
 			context.getMatrices().translate(0, -offset);
 		}
 	}
 
     @Inject(method = "renderMainHud", at = @At("TAIL"))
 	public void returnStatusBars(DrawContext context, RenderTickCounter tickCounter, CallbackInfo info) {
-		if (DHModConfig.INSTANCE.displayDoubleHotbar && !DHModConfig.INSTANCE.disableMod
-				&& getCameraPlayer() != null && !getCameraPlayer().isSpectator()) {
-			int offset;
-			if (DHModConfig.INSTANCE.quadHotbar) {
-				offset = DHModConfig.INSTANCE.shift + 22;   // 四行
-			} else {
-				offset = 21 + DHModConfig.INSTANCE.shift;
-			}
+		int offset = quad$getVerticalOffset();
+		if (offset > 0) {
 			context.getMatrices().translate(0, offset);
 		}
+	}
+
+	/**
+	 * 动作栏文字在 renderMainHud 之外单独绘制，其 Y 坐标为
+	 * {@code scaledHeight - 68}；把常量 68 增大 offset 即可让文字与背景整体上移，
+	 * 避免与已经上移的状态栏重叠。
+	 */
+	@ModifyConstant(method = "renderOverlayMessage", constant = @Constant(intValue = 68))
+	private int quad$shiftOverlayMessageY(int yOffset) {
+		int offset = quad$getVerticalOffset();
+		return offset > 0 ? yOffset + offset : yOffset;
 	}
 
 	// ==================== 双行模式渲染（quadHotbar = false 时工作） ====================

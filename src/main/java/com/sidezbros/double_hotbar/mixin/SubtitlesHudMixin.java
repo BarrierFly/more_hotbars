@@ -6,6 +6,7 @@ import net.minecraft.client.font.TextRenderer;
 import net.minecraft.client.gui.DrawContext;
 import net.minecraft.client.gui.hud.SubtitlesHud;
 import net.minecraft.text.Text;
+import net.minecraft.util.math.Vec3d;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.Shadow;
 import org.spongepowered.asm.mixin.Unique;
@@ -24,7 +25,7 @@ import java.util.List;
 public abstract class SubtitlesHudMixin {
 
     @Shadow
-    private List<?> audibleEntries;
+    private List<?> entries;
 
     @Unique
     private boolean quad$subtitlesShifted;
@@ -50,25 +51,39 @@ public abstract class SubtitlesHudMixin {
 
     @Unique
     private float quad$getAvoidShift() {
-        if (!QuadHotbarLayout.isActive() || audibleEntries == null || audibleEntries.isEmpty()) {
+        if (!QuadHotbarLayout.isActive() || entries == null || entries.isEmpty()) {
             return 0.0f;
         }
 
         MinecraftClient client = MinecraftClient.getInstance();
-        TextRenderer textRenderer = client.textRenderer;
-        int maxWidth = 0;
-        for (Object entry : audibleEntries) {
-            if (entry instanceof SubtitleEntryAccessor accessor) {
-                Text text = accessor.quad$getText();
-                maxWidth = Math.max(maxWidth, textRenderer.getWidth(text));
-            }
+        if (client.getSoundManager() == null || client.player == null) {
+            return 0.0f;
         }
+        TextRenderer textRenderer = client.textRenderer;
+        // 与 vanilla 一样按当前监听者位置过滤可听见的条目，并在本帧渲染前清理过期声音，
+        // 避免像直接读取上一帧的 audibleEntries 那样产生一帧的偏移延迟。
+        Vec3d listenerPos = client.getSoundManager().getListenerTransform().position();
+        double displayTime = client.options.getNotificationDisplayTime().getValue();
+        int maxWidth = 0;
+        int activeCount = 0;
+        for (Object entryObject : entries) {
+            if (!(entryObject instanceof SubtitleEntryAccessor accessor)) continue;
+            if (!accessor.quad$canHearFrom(listenerPos)) continue;
+            accessor.quad$removeExpired(3000.0 * displayTime);
+            if (!accessor.quad$hasSounds()) continue;
+            Text text = accessor.quad$getText();
+            maxWidth = Math.max(maxWidth, textRenderer.getWidth(text));
+            activeCount++;
+        }
+        if (activeCount == 0) {
+            return 0.0f;
+        }
+
         maxWidth += textRenderer.getWidth("<")
                 + textRenderer.getWidth(" ")
                 + textRenderer.getWidth(">")
                 + textRenderer.getWidth(" ");
 
-        int activeCount = audibleEntries.size();
         int scaledWidth = client.getWindow().getScaledWidth();
         int scaledHeight = client.getWindow().getScaledHeight();
         float right = scaledWidth - 1.0f;

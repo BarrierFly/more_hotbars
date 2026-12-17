@@ -1,6 +1,7 @@
 package com.sidezbros.double_hotbar.mixin;
 
 import net.minecraft.text.Text;
+import net.minecraft.util.math.Vec3d;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.gen.Invoker;
 
@@ -15,4 +16,13 @@ public interface SubtitleEntryAccessor {
 
     @Invoker("getText")
     Text quad$getText();
+
+    @Invoker("canHearFrom")
+    boolean quad$canHearFrom(Vec3d pos);
+
+    @Invoker("removeExpired")
+    void quad$removeExpired(double expiry);
+
+    @Invoker("hasSounds")
+    boolean quad$hasSounds();
 }

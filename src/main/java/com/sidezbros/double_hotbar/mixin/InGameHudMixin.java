@@ -179,10 +179,11 @@ public abstract class InGameHudMixin extends DrawableHelper {
 		float scale = cellSize / 20.0f;
 		for (int row = 0; row < 3; row++) {
 			for (int col = 0; col < 3; col++) {
+				int slot = row * 3 + col;
 				matrices.push();
 				matrices.translate(x + col * cellSize, y + row * cellSize, 0);
 				matrices.scale(scale, scale, 1.0f);
-				DrawableHelper.drawTexture(matrices, 0, 0, 1, 1, 20, 20);
+				DrawableHelper.drawTexture(matrices, 0, 0, 1 + slot * 20, 1, 20, 20);
 				matrices.pop();
 			}
 		}

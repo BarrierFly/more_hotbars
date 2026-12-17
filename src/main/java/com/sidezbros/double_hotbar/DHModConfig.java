@@ -74,9 +74,13 @@ public class DHModConfig implements ConfigData {
     // ========== 四重快捷栏颜色 ==========
     // 0xRRGGBB。 -1 (或任何非法值) 表示字段丢失/损坏，会恢复为对应默认色。
     // 颜色属于物品组，会随快捷栏一起旋转/交换，并长期保存在配置文件中。
+    @ConfigEntry.Gui.Excluded
     public static final int DEFAULT_QUAD_BOTTOM_COLOR = 0xFF0000; // 红
+    @ConfigEntry.Gui.Excluded
     public static final int DEFAULT_QUAD_RIGHT_COLOR = 0xFFFF00;  // 黄
+    @ConfigEntry.Gui.Excluded
     public static final int DEFAULT_QUAD_TOP_COLOR = 0x00FF00;    // 绿
+    @ConfigEntry.Gui.Excluded
     public static final int DEFAULT_QUAD_LEFT_COLOR = 0x0000FF;   // 蓝
 
     @ConfigEntry.Gui.Excluded

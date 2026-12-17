@@ -11,7 +11,11 @@
     "MouseMixin",
     "HandledScreenMixin",
     "ChatHudMixin",
-    "SubtitlesHudMixin"
+    "SubtitlesHudMixin",
+    "DrawableHelperMixin",
+    "TextRendererMixin",
+    "ItemRendererMixin",
+    "ArrayBackedEventMixin"
   ],
   "injectors": {
     "defaultRequire": 1

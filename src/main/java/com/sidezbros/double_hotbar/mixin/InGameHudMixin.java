@@ -55,6 +55,16 @@ public abstract class InGameHudMixin extends DrawableHelper {
 
 	@Unique
 	private void renderQuadHotbar(MatrixStack matrices, float tickDelta) {
+		if (DHModConfig.INSTANCE.quadFullColumnMode) {
+			renderFullColumnQuadHotbar(matrices, tickDelta);
+		} else {
+			renderRingQuadHotbar(matrices, tickDelta);
+		}
+	}
+
+	/** 两主两辅（环形）布局渲染。 */
+	@Unique
+	private void renderRingQuadHotbar(MatrixStack matrices, float tickDelta) {
 		PlayerEntity player = getCameraPlayer();
 		if (player == null || DHModConfig.INSTANCE.disableMod) return;
 
@@ -106,18 +116,9 @@ public abstract class InGameHudMixin extends DrawableHelper {
 		}
 
 		// --- Coloured group markers around the outer edge of each region ---
-		DHModConfig config = DHModConfig.INSTANCE;
+		drawStaticRegionBorders(matrices, scaledWidth, scaledHeight, animating);
 		if (animating && QuadHotbarAnimation.hasBorderFlights()) {
-			drawAnimatedRegionBorders(matrices, scaledWidth, scaledHeight, animationProgress);
-		} else {
-			drawRegionBorder(matrices, hotbarX, bottomY, hotbarX + QuadHotbarLayout.ROW_WIDTH,
-					bottomY + QuadHotbarLayout.ROW_HEIGHT, config.quadBottomColor);
-			drawRegionBorder(matrices, hotbarX, topY, hotbarX + QuadHotbarLayout.ROW_WIDTH,
-					topY + QuadHotbarLayout.ROW_HEIGHT, config.quadTopColor);
-			drawRegionBorder(matrices, leftSideX, topY, leftSideX + sideSize, topY + sideSize,
-					config.quadLeftColor);
-			drawRegionBorder(matrices, rightSideX, topY, rightSideX + sideSize, topY + sideSize,
-					config.quadRightColor);
+			drawAnimatedRegionBorders(matrices, animationProgress);
 		}
 
 		// fill() disables blending; restore it for alpha textures drawn afterwards.
@@ -163,6 +164,121 @@ public abstract class InGameHudMixin extends DrawableHelper {
 				} else {
 					// Right-handed: indicator on the outer right side.
 					indicatorX = Math.round(hotbarX + QuadHotbarLayout.ROW_WIDTH + sideSize + 6);
+				}
+				int progressHeight = (int) (cooldown * 19.0F);
+				DrawableHelper.drawTexture(matrices, indicatorX, indicatorY, 0, 94, 18, 18);
+				DrawableHelper.drawTexture(matrices, indicatorX, indicatorY + 18 - progressHeight,
+						18, 112 - progressHeight, 18, progressHeight);
+			}
+		}
+
+		RenderSystem.disableBlend();
+	}
+
+	/** 全列两排布局渲染（2×2 四个完整 9 格行）。 */
+	@Unique
+	private void renderFullColumnQuadHotbar(MatrixStack matrices, float tickDelta) {
+		PlayerEntity player = getCameraPlayer();
+		if (player == null || DHModConfig.INSTANCE.disableMod) return;
+
+		MinecraftClient client = MinecraftClient.getInstance();
+		Arm offhandArm = player.getMainArm().getOpposite();
+		DHModConfig config = DHModConfig.INSTANCE;
+
+		int leftX = Math.round(QuadHotbarLayout.getFullLeftX(scaledWidth));
+		int rightX = Math.round(QuadHotbarLayout.getFullRightX(scaledWidth));
+		int bottomY = Math.round(QuadHotbarLayout.getBottomY(scaledHeight));
+		int topY = Math.round(QuadHotbarLayout.getTopY(scaledHeight));
+		int realHotbarY = config.reverseBars ? topY : bottomY;
+		int extraY = config.reverseBars ? bottomY : topY;
+
+		boolean leftReal = DoubleHotbar.leftIsRealHotbar;
+		int highlightSlot = DoubleHotbar.extendedHotbarSlot % 9;
+		if (highlightSlot < 0) highlightSlot = 0;
+
+		int extraLeftStart = QuadHotbarLayout.TOP_START;
+		int extraRightStart = QuadHotbarLayout.RIGHT_START;
+		int dynamicLeftStart = leftReal ? QuadHotbarLayout.BOTTOM_START : QuadHotbarLayout.LEFT_START;
+		int dynamicRightStart = leftReal ? QuadHotbarLayout.LEFT_START : QuadHotbarLayout.BOTTOM_START;
+
+		boolean animating = QuadHotbarAnimation.isActive();
+		float animationProgress = animating ? QuadHotbarAnimation.getProgress() : 0.0f;
+
+		// --- Draw the four row backgrounds ---
+		RenderSystem.setShaderTexture(0, WIDGETS_TEXTURE);
+		matrices.push();
+		matrices.translate(0, 0, -90);
+
+		DrawableHelper.drawTexture(matrices, leftX, extraY, 0, 0, 182, 22);
+		DrawableHelper.drawTexture(matrices, rightX, extraY, 0, 0, 182, 22);
+		DrawableHelper.drawTexture(matrices, leftX, realHotbarY, 0, 0, 182, 22);
+		DrawableHelper.drawTexture(matrices, rightX, realHotbarY, 0, 0, 182, 22);
+
+		// --- Offhand slot background, outside the columns and aligned with the real hotbar row ---
+		ItemStack offhand = player.getOffHandStack();
+		int offhandBgX = 0;
+		int offhandItemX = 0;
+		int offhandBgY = realHotbarY - 1;
+		if (!offhand.isEmpty()) {
+			if (offhandArm == Arm.LEFT) {
+				offhandBgX = leftX - 29;
+				offhandItemX = offhandBgX + 3;
+				DrawableHelper.drawTexture(matrices, offhandBgX, offhandBgY, 24, 22, 29, 24);
+			} else {
+				offhandBgX = rightX + QuadHotbarLayout.ROW_WIDTH;
+				offhandItemX = offhandBgX + 10;
+				DrawableHelper.drawTexture(matrices, offhandBgX, offhandBgY, 53, 22, 29, 24);
+			}
+		}
+
+		// --- Coloured group markers around each row ---
+		drawStaticRegionBorders(matrices, scaledWidth, scaledHeight, animating);
+		if (animating && QuadHotbarAnimation.hasBorderFlights()) {
+			drawAnimatedRegionBorders(matrices, animationProgress);
+		}
+
+		// fill() disables blending; restore it for alpha textures drawn afterwards.
+		RenderSystem.enableBlend();
+
+		// Selection highlight on the real hotbar row.
+		int realRowX = leftReal ? leftX : rightX;
+		DrawableHelper.drawTexture(matrices,
+				realRowX + highlightSlot * 20 - 1, realHotbarY - 1, 0, 22, 24, 22);
+
+		matrices.pop();
+
+		// --- Draw items (outside push/pop, like vanilla) ---
+		RenderSystem.enableBlend();
+		int seed = 1;
+		seed = renderItems(matrices, tickDelta, player, extraLeftStart, leftX, extraY, false, -1, seed);
+		seed = renderItems(matrices, tickDelta, player, extraRightStart, rightX, extraY, false, -1, seed);
+		seed = renderItems(matrices, tickDelta, player, dynamicLeftStart, leftX, realHotbarY,
+				leftReal, highlightSlot, seed);
+		seed = renderItems(matrices, tickDelta, player, dynamicRightStart, rightX, realHotbarY,
+				!leftReal, highlightSlot, seed);
+
+		if (animating) {
+			seed = renderFlyingItems(matrices, tickDelta, player, seed);
+		}
+
+		if (!offhand.isEmpty()) {
+			renderHotbarItem(matrices, offhandItemX, offhandBgY + 4, tickDelta, player, offhand, seed);
+		}
+
+		// --- Attack indicator (from GUI_ICONS_TEXTURE) ---
+		if (client.options.getAttackIndicator().getValue() == AttackIndicator.HOTBAR) {
+			float cooldown = player.getAttackCooldownProgress(0.0F);
+			if (cooldown < 1.0F) {
+				RenderSystem.enableBlend();
+				RenderSystem.setShaderTexture(0, GUI_ICONS_TEXTURE);
+				int indicatorY = realHotbarY + 2;
+				int indicatorX;
+				if (offhandArm == Arm.RIGHT) {
+					// Left-handed: indicator on the outer left side.
+					indicatorX = leftX - 22;
+				} else {
+					// Right-handed: indicator on the outer right side.
+					indicatorX = rightX + QuadHotbarLayout.ROW_WIDTH + 6;
 				}
 				int progressHeight = (int) (cooldown * 19.0F);
 				DrawableHelper.drawTexture(matrices, indicatorX, indicatorY, 0, 94, 18, 18);
@@ -251,16 +367,10 @@ public abstract class InGameHudMixin extends DrawableHelper {
 		for (QuadHotbarAnimation.ItemFlight flight : QuadHotbarAnimation.getItemFlights()) {
 			if (flight.stack.isEmpty()) continue;
 
-			float fromX = QuadHotbarLayout.getSlotCellX(flight.fromRegion, flight.fromSlot, scaledWidth);
-			float fromY = QuadHotbarLayout.getSlotCellY(flight.fromRegion, flight.fromSlot, scaledHeight);
-			float toX = QuadHotbarLayout.getSlotCellX(flight.toRegion, flight.toSlot, scaledWidth);
-			float toY = QuadHotbarLayout.getSlotCellY(flight.toRegion, flight.toSlot, scaledHeight);
-			float fromScale = QuadHotbarLayout.getSlotScale(flight.fromRegion);
-			float toScale = QuadHotbarLayout.getSlotScale(flight.toRegion);
-
-			float x = lerp(progress, fromX, toX);
-			float y = lerp(progress, fromY, toY);
-			float scale = lerp(progress, fromScale, toScale);
+			// Use the coordinates/scales snapshotted when the animation started.
+			float x = lerp(progress, flight.fromX, flight.toX);
+			float y = lerp(progress, flight.fromY, flight.toY);
+			float scale = lerp(progress, flight.fromScale, flight.toScale);
 
 			matrices.push();
 			matrices.translate(x, y, 0);
@@ -271,21 +381,40 @@ public abstract class InGameHudMixin extends DrawableHelper {
 		return seed;
 	}
 
-	/** Draws the four coloured frames while they travel from source to target. */
+	/**
+	 * Draws the static coloured frames of all regions that are not currently represented
+	 * by a border flight. Region indices follow the inventory groups
+	 * (0=bottom, 1=right, 2=top, 3=left).
+	 */
 	@Unique
-	private void drawAnimatedRegionBorders(MatrixStack matrices, int scaledWidth, int scaledHeight,
-										   float progress) {
+	private void drawStaticRegionBorders(MatrixStack matrices, int scaledWidth, int scaledHeight,
+										 boolean animating) {
+		DHModConfig config = DHModConfig.INSTANCE;
+		int[] colors = {
+				config.quadBottomColor,
+				config.quadRightColor,
+				config.quadTopColor,
+				config.quadLeftColor
+		};
+		for (int region = 0; region < QuadHotbarAnimation.REGION_COUNT; region++) {
+			if (animating && QuadHotbarAnimation.isBorderTargetRegion(region)) {
+				continue;
+			}
+			QuadHotbarLayout.Rect rect = QuadHotbarLayout.getRegion(region, scaledWidth, scaledHeight);
+			drawRegionBorder(matrices, rect.x1, rect.y1, rect.x2, rect.y2, colors[region]);
+		}
+	}
+
+	/** Draws the coloured frames while they travel from source to target. */
+	@Unique
+	private void drawAnimatedRegionBorders(MatrixStack matrices, float progress) {
 		int alpha = QuadHotbarAnimation.getBorderAlpha();
 		for (QuadHotbarAnimation.BorderFlight flight : QuadHotbarAnimation.getBorderFlights()) {
-			QuadHotbarLayout.Rect from = QuadHotbarLayout.getRegion(
-					flight.fromRegion, scaledWidth, scaledHeight);
-			QuadHotbarLayout.Rect to = QuadHotbarLayout.getRegion(
-					flight.toRegion, scaledWidth, scaledHeight);
 			drawRegionBorder(matrices,
-					lerp(progress, from.x1, to.x1),
-					lerp(progress, from.y1, to.y1),
-					lerp(progress, from.x2, to.x2),
-					lerp(progress, from.y2, to.y2),
+					lerp(progress, flight.fromX1, flight.toX1),
+					lerp(progress, flight.fromY1, flight.toY1),
+					lerp(progress, flight.fromX2, flight.toX2),
+					lerp(progress, flight.fromY2, flight.toY2),
 					flight.rgb, alpha);
 		}
 	}

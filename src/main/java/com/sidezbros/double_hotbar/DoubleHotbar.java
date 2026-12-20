@@ -30,8 +30,13 @@ public class DoubleHotbar implements ClientModInitializer {
     public static final Logger LOGGER = LoggerFactory.getLogger("double_hotbar");
 
     // --- 四行模式核心状态 ---
-    /** 当前选中的下方快捷栏格子（0~8）。0~8 永远是真实快捷栏。 */
+    /**
+     * 全列两排模式：虚拟底部槽位 0~17（0~8 左下、9~17 右下）。
+     * 两主两辅模式：下方快捷栏格子 0~8。
+     */
     public static int extendedHotbarSlot = 0;
+    /** 全列两排模式：true 表示左列是真实快捷栏，false 表示右列是真实快捷栏。 */
+    public static boolean leftIsRealHotbar = true;
 
     // 防快速滚动跨边界交换的计时
     private static long lastBorderSwapTime = 0;
@@ -56,10 +61,15 @@ public class DoubleHotbar implements ClientModInitializer {
             QuadHotbarAnimation.REGION_BOTTOM,
             QuadHotbarAnimation.REGION_RIGHT
     };
+    private static final boolean[] ANIMATE_ALL_REGIONS = { true, true, true, true };
 
     // --- 原模组保留字段 ---
     private static KeyBinding keyBinding;
     private static KeyBinding modifierKeyBinding;
+    private static KeyBinding rotateCwKey;
+    private static KeyBinding rotateCcwKey;
+    private static KeyBinding swapLeftRightKey;
+    private static KeyBinding mirrorLeftRightKey;
     private boolean[] hotbarKeys = new boolean[10];
     private boolean[] quadCtrlState = new boolean[9];
     private long[] timer = new long[10];
@@ -83,49 +93,46 @@ public class DoubleHotbar implements ClientModInitializer {
                 "key.double_hotbar.swap", InputUtil.Type.KEYSYM,
                 GLFW.GLFW_KEY_R, KEYBIND_CATEGORY));
 
+        rotateCwKey = KeyBindingHelper.registerKeyBinding(new KeyBinding(
+                "key.double_hotbar.rotate_cw", InputUtil.Type.KEYSYM,
+                GLFW.GLFW_KEY_UNKNOWN, KEYBIND_CATEGORY));
+
+        rotateCcwKey = KeyBindingHelper.registerKeyBinding(new KeyBinding(
+                "key.double_hotbar.rotate_ccw", InputUtil.Type.KEYSYM,
+                GLFW.GLFW_KEY_UNKNOWN, KEYBIND_CATEGORY));
+
+        swapLeftRightKey = KeyBindingHelper.registerKeyBinding(new KeyBinding(
+                "key.double_hotbar.swap_left_right", InputUtil.Type.KEYSYM,
+                GLFW.GLFW_KEY_UNKNOWN, KEYBIND_CATEGORY));
+
+        mirrorLeftRightKey = KeyBindingHelper.registerKeyBinding(new KeyBinding(
+                "key.double_hotbar.mirror_left_right", InputUtil.Type.KEYSYM,
+                GLFW.GLFW_KEY_UNKNOWN, KEYBIND_CATEGORY));
+
         // 每一 tick 处理按键和滚轮（滚轮逻辑在 MouseMixin 中）
         ClientTickEvents.END_CLIENT_TICK.register(client -> {
-            if (DHModConfig.INSTANCE.disableMod) return;
+            if (DHModConfig.INSTANCE.disableMod) {
+                drainModeKeys();
+                return;
+            }
             if (DHModConfig.INSTANCE.quadHotbar) {
                 // ========== 四行模式 ==========
-                if (!QuadHotbarLayout.isActive()) return;
-                // 只保留短按 R：上下两区互换，同时左右两区互换。
-                if (DHModConfig.INSTANCE.holdToSwap) {
-                    boolean ctrlDown = modifierKeyBinding.isPressed();
-                    if (keyBinding.isPressed() != this.hotbarKeys[9]) {
-                        this.hotbarKeys[9] = keyBinding.isPressed();
-                        if (keyBinding.isPressed()) {
-                            timer[9] = Instant.now().toEpochMilli();
-                            ctrlWhenRPressed = ctrlDown;
-                        } else {
-                            boolean shortPress = Instant.now().toEpochMilli() - timer[9]
-                                    < DHModConfig.INSTANCE.holdTime;
-                            // 长按以及 Ctrl+R 组合在新布局中暂时禁用。
-                            if (shortPress && !ctrlWhenRPressed) {
-                                onSwapKeyPressed();
-                            }
-                            this.alreadySwapped = false;
-                        }
-                    }
-                } else {
-                    while (keyBinding.wasPressed()) {
-                        if (!modifierKeyBinding.isPressed()) {
-                            onSwapKeyPressed();
-                        }
-                    }
+                if (!QuadHotbarLayout.isActive()) {
+                    drainModeKeys();
+                    return;
                 }
-
-                handleQuadHotbarKeybinds(client);
-
-                // 同步外部 selectedSlot 变化（服务器/其他模组）
-                if (client.player != null) {
-                    int realSlot = client.player.getInventory().selectedSlot;
-                    int expectedSlot = extendedHotbarSlot % 9;
-                    if (realSlot != expectedSlot) {
-                        extendedHotbarSlot = realSlot;
-                    }
+                if (DHModConfig.INSTANCE.quadFullColumnMode) {
+                    // 从两主两辅切入全列两排时同步左右真实快捷栏状态。
+                    leftIsRealHotbar = extendedHotbarSlot < 9;
+                    handleFullColumnTick(client);
+                    handleModeKeys(true);
+                } else {
+                    normalizeRingState();
+                    handleRingTick(client);
+                    handleModeKeys(false);
                 }
             } else {
+                drainModeKeys();
                 // ========== 双行模式（原版逻辑，完全复原） ==========
                 if (DHModConfig.INSTANCE.holdToSwap) {
                     if (keyBinding.isPressed() != this.hotbarKeys[9]) {
@@ -196,11 +203,189 @@ public class DoubleHotbar implements ClientModInitializer {
         }
     }
 
+    // ==================== 模式按键分发 ====================
+
+    /** 清空所有模式专用按键的按下队列，避免切换模式后残留触发。 */
+    private static void drainModeKeys() {
+        while (rotateCwKey.wasPressed()) {
+        }
+        while (rotateCcwKey.wasPressed()) {
+        }
+        while (swapLeftRightKey.wasPressed()) {
+        }
+        while (mirrorLeftRightKey.wasPressed()) {
+        }
+    }
+
+    /**
+     * 消费所有模式专用按键；只在当前显示模式对应的模式下生效。
+     * 非对应模式的按键同样会被消费掉。
+     */
+    private static void handleModeKeys(boolean fullColumn) {
+        while (swapLeftRightKey.wasPressed()) {
+            if (fullColumn) {
+                swapLeftRightFullColumn();
+            }
+        }
+        while (mirrorLeftRightKey.wasPressed()) {
+            if (fullColumn) {
+                mirrorLeftRightFullColumn();
+            }
+        }
+        while (rotateCwKey.wasPressed()) {
+            if (!fullColumn) {
+                rotateGroupsByKey(true);
+            }
+        }
+        while (rotateCcwKey.wasPressed()) {
+            if (!fullColumn) {
+                rotateGroupsByKey(false);
+            }
+        }
+    }
+
+    /** 两主两辅模式按键触发的 90° 旋转（带音效反馈）。 */
+    private static void rotateGroupsByKey(boolean clockwise) {
+        if (!canModifyInventory()) {
+            return;
+        }
+        if (clockwise) {
+            rotateGroupsRight();
+        } else {
+            rotateGroupsLeft();
+        }
+        playWoosh();
+    }
+
+    /** 切入两主两辅模式时把虚拟槽位归到 0~8。 */
+    private static void normalizeRingState() {
+        if (extendedHotbarSlot < 0 || extendedHotbarSlot > 8) {
+            extendedHotbarSlot = Math.floorMod(extendedHotbarSlot, 9);
+        }
+    }
+
+    private static void playWoosh() {
+        MinecraftClient client = MinecraftClient.getInstance();
+        if (client.player != null) {
+            client.player.playSound(WOOSH_SOUND_EVENT, 0.01f * DHModConfig.INSTANCE.wooshVolume, 1f);
+        }
+    }
+
+    private static QuadHotbarLayout.Snapshot captureLayout() {
+        MinecraftClient client = MinecraftClient.getInstance();
+        return QuadHotbarLayout.snapshot(
+                client.getWindow().getScaledWidth(),
+                client.getWindow().getScaledHeight());
+    }
+
+    // ==================== 两主两辅（环形）模式 tick ====================
+
+    private void handleRingTick(MinecraftClient client) {
+        // 只保留短按 R：上下两区互换，同时左右两区互换。
+        if (DHModConfig.INSTANCE.holdToSwap) {
+            boolean ctrlDown = modifierKeyBinding.isPressed();
+            if (keyBinding.isPressed() != this.hotbarKeys[9]) {
+                this.hotbarKeys[9] = keyBinding.isPressed();
+                if (keyBinding.isPressed()) {
+                    timer[9] = Instant.now().toEpochMilli();
+                    ctrlWhenRPressed = ctrlDown;
+                } else {
+                    boolean shortPress = Instant.now().toEpochMilli() - timer[9]
+                            < DHModConfig.INSTANCE.holdTime;
+                    // 长按以及 Ctrl+R 组合在两主两辅布局中暂时禁用。
+                    if (shortPress && !ctrlWhenRPressed) {
+                        onSwapKeyPressed();
+                    }
+                    this.alreadySwapped = false;
+                }
+            }
+        } else {
+            while (keyBinding.wasPressed()) {
+                if (!modifierKeyBinding.isPressed()) {
+                    onSwapKeyPressed();
+                }
+            }
+        }
+
+        handleQuadHotbarKeybinds(client);
+
+        // 同步外部 selectedSlot 变化（服务器/其他模组）
+        if (client.player != null) {
+            int realSlot = client.player.getInventory().selectedSlot;
+            int expectedSlot = extendedHotbarSlot % 9;
+            if (realSlot != expectedSlot) {
+                extendedHotbarSlot = realSlot;
+            }
+        }
+    }
+
+    // ==================== 全列两排模式 tick ====================
+
+    private void handleFullColumnTick(MinecraftClient client) {
+        // R 键：恢复历史全列两排逻辑（短按/长按 + Ctrl 组合）。
+        if (DHModConfig.INSTANCE.holdToSwap) {
+            boolean ctrlDown = modifierKeyBinding.isPressed();
+            if (keyBinding.isPressed() != this.hotbarKeys[9]) {
+                this.hotbarKeys[9] = keyBinding.isPressed();
+                if (keyBinding.isPressed()) {
+                    timer[9] = Instant.now().toEpochMilli();
+                    ctrlWhenRPressed = ctrlDown;
+                } else {
+                    boolean shortPress = Instant.now().toEpochMilli() - timer[9]
+                            < DHModConfig.INSTANCE.holdTime;
+                    if (shortPress) {
+                        if (ctrlWhenRPressed) {
+                            performCtrlShortSwap();
+                        } else if (DHModConfig.INSTANCE.holdToSwapBar) {
+                            swapSelectedSlotWithAboveFull();
+                        } else {
+                            onSwapKeyPressedFull();
+                        }
+                    } else {
+                        this.alreadySwapped = false;
+                    }
+                }
+            }
+            if (!this.alreadySwapped && keyBinding.isPressed()
+                    && Instant.now().toEpochMilli() - timer[9] > DHModConfig.INSTANCE.holdTime) {
+                if (ctrlWhenRPressed) {
+                    performCtrlLongSwap();
+                } else if (DHModConfig.INSTANCE.holdToSwapBar) {
+                    onSwapKeyPressedFull();
+                } else {
+                    swapSelectedSlotWithAboveFull();
+                }
+                this.alreadySwapped = true;
+            }
+        } else {
+            while (keyBinding.wasPressed()) {
+                boolean ctrlDown = modifierKeyBinding.isPressed();
+                if (ctrlDown) {
+                    performCtrlShortSwap();
+                } else {
+                    onSwapKeyPressedFull();
+                }
+            }
+        }
+
+        handleFullColumnKeybinds(client);
+
+        // 同步外部 selectedSlot 变化（服务器/其他模组）
+        if (client.player != null) {
+            int realSlot = client.player.getInventory().selectedSlot;
+            int expectedSlot = extendedHotbarSlot % 9;
+            if (realSlot != expectedSlot) {
+                extendedHotbarSlot = (leftIsRealHotbar ? 0 : 9) + realSlot;
+            }
+        }
+    }
+
     // ==================== 核心交换逻辑 ====================
 
     /**
      * 由滚轮事件调用（在 MouseMixin 中）。
-     * 上滚向左，下滚向右；越过 0~8 边界时四区按规则旋转。
+     * 两主两辅：上滚向左，下滚向右；越过 0~8 边界时四区按规则旋转。
+     * 全列两排：在 0~17 虚拟底部槽位间循环移动，左右半区切换时交换 0~8 与 27~35 两行。
      *
      * @param amount 滚动量：正数向上滚，负数向下滚
      */
@@ -208,13 +393,54 @@ public class DoubleHotbar implements ClientModInitializer {
         MinecraftClient client = MinecraftClient.getInstance();
         if (client.player == null || DHModConfig.INSTANCE.disableMod || !DHModConfig.INSTANCE.quadHotbar) return;
 
+        if (DHModConfig.INSTANCE.quadFullColumnMode) {
+            scrollFullColumn(amount);
+            return;
+        }
+
         int step = -(int) Math.signum(amount);
         if (step == 0) return;
         moveSelection(step);
     }
 
     /**
-     * 在当前下方快捷栏内移动选中格；越过边界时旋转四个区域。
+     * 全列两排滚轮：newSlot = oldSlot - signum(amount)，0..17 循环。
+     * 跨越左右半区时交换真实快捷栏行与另一底部行（0~8 ↔ 27~35），视觉不变，无动画、无音效。
+     */
+    private static void scrollFullColumn(double amount) {
+        MinecraftClient client = MinecraftClient.getInstance();
+        if (client.player == null) return;
+
+        int oldSlot = extendedHotbarSlot;
+        int newSlot = oldSlot - (int) Math.signum(amount);
+        if (newSlot < 0) newSlot = 17;
+        if (newSlot > 17) newSlot = 0;
+
+        boolean oldLeft = oldSlot < 9;
+        boolean newLeft = newSlot < 9;
+
+        if (oldLeft != newLeft) {
+            long now = System.currentTimeMillis();
+            if (now - lastBorderSwapTime < BORDER_SWAP_COOLDOWN) {
+                return;
+            }
+            if (!canModifyInventory()) {
+                return;
+            }
+            swapTwoEntireRows(BOTTOM_START, LEFT_START);
+            leftIsRealHotbar = newLeft;
+            swapRegionColors(QuadHotbarAnimation.REGION_BOTTOM, QuadHotbarAnimation.REGION_LEFT);
+            DHModConfig.save();
+            lastBorderSwapTime = now;
+        }
+
+        leftIsRealHotbar = newLeft;
+        extendedHotbarSlot = newSlot;
+        client.player.getInventory().selectedSlot = newSlot % 9;
+    }
+
+    /**
+     * 两主两辅：在当前下方快捷栏内移动选中格；越过边界时旋转四个区域。
      * @param step 正数向右，负数向左
      */
     private static void moveSelection(int step) {
@@ -245,43 +471,40 @@ public class DoubleHotbar implements ClientModInitializer {
     }
 
     /**
-     * 短按 R：上下两区互换，同时左右两区互换。
+     * 两主两辅短按 R：上下两区互换，同时左右两区互换。
      */
     private static void onSwapKeyPressed() {
         MinecraftClient client = MinecraftClient.getInstance();
         if (client.player == null || !canModifyInventory()) return;
 
         ItemStack[][] before = QuadHotbarAnimation.snapshot(client.player);
+        QuadHotbarLayout.Snapshot fromLayout = captureLayout();
         swapTwoEntireRows(BOTTOM_START, TOP_START);
         swapTwoEntireRows(RIGHT_START, LEFT_START);
 
-        DHModConfig config = DHModConfig.INSTANCE;
-        int bottom = config.quadBottomColor;
-        int right = config.quadRightColor;
-        int top = config.quadTopColor;
-        int left = config.quadLeftColor;
-        config.quadBottomColor = top;
-        config.quadTopColor = bottom;
-        config.quadRightColor = left;
-        config.quadLeftColor = right;
+        swapRegionColors(QuadHotbarAnimation.REGION_BOTTOM, QuadHotbarAnimation.REGION_TOP);
+        swapRegionColors(QuadHotbarAnimation.REGION_RIGHT, QuadHotbarAnimation.REGION_LEFT);
         DHModConfig.save();
-        startGroupAnimation(SWAP_PAIR_SOURCES, before);
+        QuadHotbarLayout.Snapshot toLayout = captureLayout();
+        startGroupAnimation(SWAP_PAIR_SOURCES, null, ANIMATE_ALL_REGIONS, before, fromLayout, toLayout);
 
-        client.player.playSound(WOOSH_SOUND_EVENT, 0.01f * DHModConfig.INSTANCE.wooshVolume, 1f);
+        playWoosh();
     }
 
     /**
-     * 向右越过边界：右 -> 下，上 -> 右，左 -> 上，下 -> 左。
+     * 两主两辅向右越过边界：右 -> 下，上 -> 右，左 -> 上，下 -> 左。
      */
     private static void rotateGroupsRight() {
         MinecraftClient client = MinecraftClient.getInstance();
         if (client.player == null) return;
         ItemStack[][] before = QuadHotbarAnimation.snapshot(client.player);
+        QuadHotbarLayout.Snapshot fromLayout = captureLayout();
 
         swapTwoEntireRows(BOTTOM_START, RIGHT_START);
         swapTwoEntireRows(LEFT_START, RIGHT_START);
         swapTwoEntireRows(TOP_START, RIGHT_START);
 
+        // 交换后：bottom=right, right=top, top=left, left=bottom
         DHModConfig config = DHModConfig.INSTANCE;
         int bottom = config.quadBottomColor;
         int right = config.quadRightColor;
@@ -292,16 +515,18 @@ public class DoubleHotbar implements ClientModInitializer {
         config.quadTopColor = left;
         config.quadLeftColor = bottom;
         DHModConfig.save();
-        startGroupAnimation(ROTATE_RIGHT_SOURCES, before);
+        QuadHotbarLayout.Snapshot toLayout = captureLayout();
+        startGroupAnimation(ROTATE_RIGHT_SOURCES, null, ANIMATE_ALL_REGIONS, before, fromLayout, toLayout);
     }
 
     /**
-     * 向左越过边界：上 -> 下，右 -> 上，下 -> 右，左 -> 下。
+     * 两主两辅向左越过边界：上 -> 下，右 -> 上，下 -> 右，左 -> 下。
      */
     private static void rotateGroupsLeft() {
         MinecraftClient client = MinecraftClient.getInstance();
         if (client.player == null) return;
         ItemStack[][] before = QuadHotbarAnimation.snapshot(client.player);
+        QuadHotbarLayout.Snapshot fromLayout = captureLayout();
 
         swapTwoEntireRows(TOP_START, RIGHT_START);
         swapTwoEntireRows(LEFT_START, RIGHT_START);
@@ -317,14 +542,20 @@ public class DoubleHotbar implements ClientModInitializer {
         config.quadTopColor = right;
         config.quadRightColor = bottom;
         DHModConfig.save();
-        startGroupAnimation(ROTATE_LEFT_SOURCES, before);
+        QuadHotbarLayout.Snapshot toLayout = captureLayout();
+        startGroupAnimation(ROTATE_LEFT_SOURCES, null, ANIMATE_ALL_REGIONS, before, fromLayout, toLayout);
     }
 
     /** Starts the item/frame animation after a group switch has been applied. */
-    private static void startGroupAnimation(int[] sourceByTarget, ItemStack[][] before) {
+    private static void startGroupAnimation(int[] sourceByTarget, int[][] sourceSlotByTarget,
+                                            boolean[] animatedTargets, ItemStack[][] before,
+                                            QuadHotbarLayout.Snapshot fromLayout,
+                                            QuadHotbarLayout.Snapshot toLayout) {
         DHModConfig config = DHModConfig.INSTANCE;
         QuadHotbarAnimation.startGroupSwitch(
                 sourceByTarget,
+                sourceSlotByTarget,
+                animatedTargets,
                 before,
                 new int[] {
                         config.quadBottomColor,
@@ -332,8 +563,201 @@ public class DoubleHotbar implements ClientModInitializer {
                         config.quadTopColor,
                         config.quadLeftColor
                 },
+                fromLayout,
+                toLayout,
                 config.quadAnimationDurationMs,
                 config.quadAnimationBorderTransparency);
+    }
+
+    // ==================== 全列两排操作逻辑 ====================
+
+    /**
+     * 全列两排 R 短按（无 Ctrl）：两列各自底↔顶整行交换。
+     * 左真实：0↔18 且 27↔9；右真实：0↔9 且 27↔18。
+     */
+    private static void onSwapKeyPressedFull() {
+        MinecraftClient client = MinecraftClient.getInstance();
+        if (client.player == null || !canModifyInventory()) return;
+
+        ItemStack[][] before = QuadHotbarAnimation.snapshot(client.player);
+        QuadHotbarLayout.Snapshot fromLayout = captureLayout();
+        int[] sources = identitySources();
+
+        if (leftIsRealHotbar) {
+            swapTwoEntireRows(BOTTOM_START, TOP_START);
+            swapTwoEntireRows(LEFT_START, RIGHT_START);
+            swapRegionColors(QuadHotbarAnimation.REGION_BOTTOM, QuadHotbarAnimation.REGION_TOP);
+            swapRegionColors(QuadHotbarAnimation.REGION_LEFT, QuadHotbarAnimation.REGION_RIGHT);
+            sources[QuadHotbarAnimation.REGION_BOTTOM] = QuadHotbarAnimation.REGION_TOP;
+            sources[QuadHotbarAnimation.REGION_RIGHT] = QuadHotbarAnimation.REGION_LEFT;
+            sources[QuadHotbarAnimation.REGION_TOP] = QuadHotbarAnimation.REGION_BOTTOM;
+            sources[QuadHotbarAnimation.REGION_LEFT] = QuadHotbarAnimation.REGION_RIGHT;
+        } else {
+            swapTwoEntireRows(BOTTOM_START, RIGHT_START);
+            swapTwoEntireRows(LEFT_START, TOP_START);
+            swapRegionColors(QuadHotbarAnimation.REGION_BOTTOM, QuadHotbarAnimation.REGION_RIGHT);
+            swapRegionColors(QuadHotbarAnimation.REGION_LEFT, QuadHotbarAnimation.REGION_TOP);
+            sources[QuadHotbarAnimation.REGION_BOTTOM] = QuadHotbarAnimation.REGION_RIGHT;
+            sources[QuadHotbarAnimation.REGION_RIGHT] = QuadHotbarAnimation.REGION_BOTTOM;
+            sources[QuadHotbarAnimation.REGION_TOP] = QuadHotbarAnimation.REGION_LEFT;
+            sources[QuadHotbarAnimation.REGION_LEFT] = QuadHotbarAnimation.REGION_TOP;
+        }
+        DHModConfig.save();
+        QuadHotbarLayout.Snapshot toLayout = captureLayout();
+        startGroupAnimation(sources, null, ANIMATE_ALL_REGIONS, before, fromLayout, toLayout);
+        playWoosh();
+    }
+
+    /**
+     * 全列两排 Ctrl + 短按 R：只交换真实快捷栏行与其上方行。
+     * 左真实：0↔18；右真实：0↔9。另外两组保持静态可见。
+     */
+    private static void performCtrlShortSwap() {
+        MinecraftClient client = MinecraftClient.getInstance();
+        if (client.player == null || !canModifyInventory()) return;
+
+        ItemStack[][] before = QuadHotbarAnimation.snapshot(client.player);
+        QuadHotbarLayout.Snapshot fromLayout = captureLayout();
+        int[] sources = identitySources();
+        boolean[] animated = new boolean[QuadHotbarAnimation.REGION_COUNT];
+
+        if (leftIsRealHotbar) {
+            swapTwoEntireRows(BOTTOM_START, TOP_START);
+            swapRegionColors(QuadHotbarAnimation.REGION_BOTTOM, QuadHotbarAnimation.REGION_TOP);
+            sources[QuadHotbarAnimation.REGION_BOTTOM] = QuadHotbarAnimation.REGION_TOP;
+            sources[QuadHotbarAnimation.REGION_TOP] = QuadHotbarAnimation.REGION_BOTTOM;
+            animated[QuadHotbarAnimation.REGION_BOTTOM] = true;
+            animated[QuadHotbarAnimation.REGION_TOP] = true;
+        } else {
+            swapTwoEntireRows(BOTTOM_START, RIGHT_START);
+            swapRegionColors(QuadHotbarAnimation.REGION_BOTTOM, QuadHotbarAnimation.REGION_RIGHT);
+            sources[QuadHotbarAnimation.REGION_BOTTOM] = QuadHotbarAnimation.REGION_RIGHT;
+            sources[QuadHotbarAnimation.REGION_RIGHT] = QuadHotbarAnimation.REGION_BOTTOM;
+            animated[QuadHotbarAnimation.REGION_BOTTOM] = true;
+            animated[QuadHotbarAnimation.REGION_RIGHT] = true;
+        }
+        DHModConfig.save();
+        QuadHotbarLayout.Snapshot toLayout = captureLayout();
+        startGroupAnimation(sources, null, animated, before, fromLayout, toLayout);
+        playWoosh();
+    }
+
+    /**
+     * 全列两排 Ctrl + 长按 R：只交换另一底部行与其上方行。
+     * 左真实：27↔9；右真实：27↔18。另外两组保持静态可见。
+     */
+    private static void performCtrlLongSwap() {
+        MinecraftClient client = MinecraftClient.getInstance();
+        if (client.player == null || !canModifyInventory()) return;
+
+        ItemStack[][] before = QuadHotbarAnimation.snapshot(client.player);
+        QuadHotbarLayout.Snapshot fromLayout = captureLayout();
+        int[] sources = identitySources();
+        boolean[] animated = new boolean[QuadHotbarAnimation.REGION_COUNT];
+
+        if (leftIsRealHotbar) {
+            swapTwoEntireRows(LEFT_START, RIGHT_START);
+            swapRegionColors(QuadHotbarAnimation.REGION_LEFT, QuadHotbarAnimation.REGION_RIGHT);
+            sources[QuadHotbarAnimation.REGION_LEFT] = QuadHotbarAnimation.REGION_RIGHT;
+            sources[QuadHotbarAnimation.REGION_RIGHT] = QuadHotbarAnimation.REGION_LEFT;
+            animated[QuadHotbarAnimation.REGION_LEFT] = true;
+            animated[QuadHotbarAnimation.REGION_RIGHT] = true;
+        } else {
+            swapTwoEntireRows(LEFT_START, TOP_START);
+            swapRegionColors(QuadHotbarAnimation.REGION_LEFT, QuadHotbarAnimation.REGION_TOP);
+            sources[QuadHotbarAnimation.REGION_LEFT] = QuadHotbarAnimation.REGION_TOP;
+            sources[QuadHotbarAnimation.REGION_TOP] = QuadHotbarAnimation.REGION_LEFT;
+            animated[QuadHotbarAnimation.REGION_LEFT] = true;
+            animated[QuadHotbarAnimation.REGION_TOP] = true;
+        }
+        DHModConfig.save();
+        QuadHotbarLayout.Snapshot toLayout = captureLayout();
+        startGroupAnimation(sources, null, animated, before, fromLayout, toLayout);
+        playWoosh();
+    }
+
+    /**
+     * 全列两排左右按区调换：整列左右区域作为整体交换，组内 9 格顺序不变。
+     * 交换 inventory 18~26 ↔ 9~17，颜色 top↔right，翻转 leftIsRealHotbar 与 extendedHotbarSlot 所在侧。
+     */
+    private static void swapLeftRightFullColumn() {
+        MinecraftClient client = MinecraftClient.getInstance();
+        if (client.player == null || !canModifyInventory()) return;
+
+        ItemStack[][] before = QuadHotbarAnimation.snapshot(client.player);
+        QuadHotbarLayout.Snapshot fromLayout = captureLayout();
+
+        swapTwoEntireRows(TOP_START, RIGHT_START);
+        swapRegionColors(QuadHotbarAnimation.REGION_TOP, QuadHotbarAnimation.REGION_RIGHT);
+
+        leftIsRealHotbar = !leftIsRealHotbar;
+        extendedHotbarSlot = extendedHotbarSlot < 9
+                ? extendedHotbarSlot + 9
+                : extendedHotbarSlot - 9;
+        DHModConfig.save();
+        QuadHotbarLayout.Snapshot toLayout = captureLayout();
+
+        // 0~8 与 27~35 的 inventory 内容不变，但 leftIsRealHotbar 翻转后它们换到另一侧，因此四组都参与动画。
+        int[] sources = identitySources();
+        sources[QuadHotbarAnimation.REGION_RIGHT] = QuadHotbarAnimation.REGION_TOP;
+        sources[QuadHotbarAnimation.REGION_TOP] = QuadHotbarAnimation.REGION_RIGHT;
+        startGroupAnimation(sources, null, ANIMATE_ALL_REGIONS, before, fromLayout, toLayout);
+        playWoosh();
+    }
+
+    /**
+     * 全列两排左右完全镜像：整幅 2×2 左右镜像，左右区域互换且每个区域 9 格顺序反转。
+     */
+    private static void mirrorLeftRightFullColumn() {
+        MinecraftClient client = MinecraftClient.getInstance();
+        if (client.player == null || !canModifyInventory()) return;
+
+        ItemStack[][] before = QuadHotbarAnimation.snapshot(client.player);
+        QuadHotbarLayout.Snapshot fromLayout = captureLayout();
+
+        // 18~26 ↔ 9~17 反向交换：(18+i) ↔ (17-i)
+        for (int i = 0; i < 9; i++) {
+            swapSlots(TOP_START + i, RIGHT_START + (8 - i));
+        }
+        // 反转行 0~8
+        for (int i = 0; i < 4; i++) {
+            swapSlots(BOTTOM_START + i, BOTTOM_START + (8 - i));
+        }
+        // 反转行 27~35
+        for (int i = 0; i < 4; i++) {
+            swapSlots(LEFT_START + i, LEFT_START + (8 - i));
+        }
+
+        swapRegionColors(QuadHotbarAnimation.REGION_TOP, QuadHotbarAnimation.REGION_RIGHT);
+
+        leftIsRealHotbar = !leftIsRealHotbar;
+        int oldIndex = extendedHotbarSlot % 9;
+        if (oldIndex < 0) oldIndex = 0;
+        int newIndex = 8 - oldIndex;
+        extendedHotbarSlot = (leftIsRealHotbar ? 0 : 9) + newIndex;
+        client.player.getInventory().selectedSlot = newIndex;
+        DHModConfig.save();
+        QuadHotbarLayout.Snapshot toLayout = captureLayout();
+
+        int[] sources = identitySources();
+        sources[QuadHotbarAnimation.REGION_RIGHT] = QuadHotbarAnimation.REGION_TOP;
+        sources[QuadHotbarAnimation.REGION_TOP] = QuadHotbarAnimation.REGION_RIGHT;
+        int[][] slotMap = new int[QuadHotbarAnimation.REGION_COUNT][QuadHotbarAnimation.SLOTS_PER_REGION];
+        for (int region = 0; region < QuadHotbarAnimation.REGION_COUNT; region++) {
+            for (int slot = 0; slot < QuadHotbarAnimation.SLOTS_PER_REGION; slot++) {
+                slotMap[region][slot] = 8 - slot;
+            }
+        }
+        startGroupAnimation(sources, slotMap, ANIMATE_ALL_REGIONS, before, fromLayout, toLayout);
+        playWoosh();
+    }
+
+    private static int[] identitySources() {
+        int[] sources = new int[QuadHotbarAnimation.REGION_COUNT];
+        for (int i = 0; i < sources.length; i++) {
+            sources[i] = i;
+        }
+        return sources;
     }
 
     private void handleQuadHotbarKeybinds(MinecraftClient client) {
@@ -358,6 +782,7 @@ public class DoubleHotbar implements ClientModInitializer {
     }
 
     /**
+     * 两主两辅数字键。
      * @param ctrl true 表示 Ctrl+数字：先把右侧区域旋转到下方，再选择该格。
      * @param doubleClick 双击时把选中的下方格子与上方对应格交换。
      */
@@ -385,7 +810,7 @@ public class DoubleHotbar implements ClientModInitializer {
         }
     }
 
-    /** 双击数字键：当前下方选中格与上方对应格交换。 */
+    /** 两主两辅双击数字键：当前下方选中格与上方对应格交换。 */
     private void swapSelectedSlotWithAbove() {
         MinecraftClient client = MinecraftClient.getInstance();
         if (client.player == null || !canModifyInventory()) return;
@@ -393,14 +818,103 @@ public class DoubleHotbar implements ClientModInitializer {
         if (slot < 0) slot = 0;
         ItemStack bottomStack = client.player.getInventory().getStack(slot).copy();
         ItemStack topStack = client.player.getInventory().getStack(TOP_START + slot).copy();
+        QuadHotbarLayout.Snapshot fromLayout = captureLayout();
         swapSlots(slot, TOP_START + slot);
+        QuadHotbarLayout.Snapshot toLayout = captureLayout();
         QuadHotbarAnimation.startSingleSlotSwap(
                 QuadHotbarAnimation.REGION_BOTTOM, slot,
                 QuadHotbarAnimation.REGION_TOP, slot,
                 bottomStack, topStack,
+                fromLayout, toLayout,
                 DHModConfig.INSTANCE.quadAnimationDurationMs,
                 DHModConfig.INSTANCE.quadAnimationBorderTransparency);
-        client.player.playSound(WOOSH_SOUND_EVENT, 0.01f * DHModConfig.INSTANCE.wooshVolume, 1f);
+        playWoosh();
+    }
+
+    private void handleFullColumnKeybinds(MinecraftClient client) {
+        if (client.player == null || client.currentScreen != null || client.options.hudHidden) return;
+        boolean ctrlDown = modifierKeyBinding.isPressed();
+
+        for (int i = 0; i < 9; i++) {
+            boolean isPressed = client.options.hotbarKeys[i].isPressed();
+            if (isPressed != hotbarKeys[i]) {
+                hotbarKeys[i] = isPressed;
+                if (isPressed) {
+                    long now = Instant.now().toEpochMilli();
+                    boolean doubleClick = DHModConfig.INSTANCE.allowDoubleTap
+                            && now - timer[i] < DHModConfig.INSTANCE.doubleTapWindow
+                            && ctrlDown == quadCtrlState[i];
+                    selectFullColumnSlot(i, ctrlDown, doubleClick);
+                    timer[i] = now;
+                    quadCtrlState[i] = ctrlDown;
+                }
+            }
+        }
+    }
+
+    /**
+     * 全列两排数字键：targetSlot = ctrl ? keyIndex + 9 : keyIndex。
+     * 跨越左右半区时交换 0~8 与 27~35 两行并同步颜色，不播放动画/音效。
+     */
+    private void selectFullColumnSlot(int keyIndex, boolean ctrl, boolean doubleClick) {
+        MinecraftClient client = MinecraftClient.getInstance();
+        if (client.player == null) return;
+
+        int targetSlot = ctrl ? keyIndex + 9 : keyIndex;
+        boolean oldLeft = extendedHotbarSlot < 9;
+        boolean newLeft = targetSlot < 9;
+
+        if (oldLeft != newLeft) {
+            long now = System.currentTimeMillis();
+            if (now - lastBorderSwapTime < BORDER_SWAP_COOLDOWN) {
+                return;
+            }
+            if (!canModifyInventory()) {
+                return;
+            }
+            swapTwoEntireRows(BOTTOM_START, LEFT_START);
+            leftIsRealHotbar = newLeft;
+            swapRegionColors(QuadHotbarAnimation.REGION_BOTTOM, QuadHotbarAnimation.REGION_LEFT);
+            DHModConfig.save();
+            lastBorderSwapTime = now;
+        }
+
+        extendedHotbarSlot = targetSlot;
+        client.player.getInventory().selectedSlot = targetSlot % 9;
+
+        if (doubleClick) {
+            swapSelectedSlotWithAboveFull();
+        }
+    }
+
+    /**
+     * 全列两排双击/长按单格交换：
+     * 左真实：selected(0~8) ↔ selected+18(18~26)；右真实：selected(0~8) ↔ selected+9(9~17)。
+     */
+    private void swapSelectedSlotWithAboveFull() {
+        MinecraftClient client = MinecraftClient.getInstance();
+        if (client.player == null || !canModifyInventory()) return;
+        int selected = extendedHotbarSlot % 9;
+        if (selected < 0) selected = 0;
+
+        int targetSlot = leftIsRealHotbar ? TOP_START + selected : RIGHT_START + selected;
+        int targetRegion = leftIsRealHotbar
+                ? QuadHotbarAnimation.REGION_TOP
+                : QuadHotbarAnimation.REGION_RIGHT;
+
+        ItemStack bottomStack = client.player.getInventory().getStack(selected).copy();
+        ItemStack topStack = client.player.getInventory().getStack(targetSlot).copy();
+        QuadHotbarLayout.Snapshot fromLayout = captureLayout();
+        swapSlots(selected, targetSlot);
+        QuadHotbarLayout.Snapshot toLayout = captureLayout();
+        QuadHotbarAnimation.startSingleSlotSwap(
+                QuadHotbarAnimation.REGION_BOTTOM, selected,
+                targetRegion, selected,
+                bottomStack, topStack,
+                fromLayout, toLayout,
+                DHModConfig.INSTANCE.quadAnimationDurationMs,
+                DHModConfig.INSTANCE.quadAnimationBorderTransparency);
+        playWoosh();
     }
 
     // ==================== 底层槽位操作 ====================
@@ -408,6 +922,46 @@ public class DoubleHotbar implements ClientModInitializer {
     private static boolean canModifyInventory() {
         MinecraftClient client = MinecraftClient.getInstance();
         return client.player != null && client.interactionManager != null && client.currentScreen == null;
+    }
+
+    private static int getRegionColor(DHModConfig config, int region) {
+        switch (region) {
+            case QuadHotbarAnimation.REGION_BOTTOM:
+                return config.quadBottomColor;
+            case QuadHotbarAnimation.REGION_RIGHT:
+                return config.quadRightColor;
+            case QuadHotbarAnimation.REGION_TOP:
+                return config.quadTopColor;
+            case QuadHotbarAnimation.REGION_LEFT:
+            default:
+                return config.quadLeftColor;
+        }
+    }
+
+    private static void setRegionColor(DHModConfig config, int region, int color) {
+        switch (region) {
+            case QuadHotbarAnimation.REGION_BOTTOM:
+                config.quadBottomColor = color;
+                break;
+            case QuadHotbarAnimation.REGION_RIGHT:
+                config.quadRightColor = color;
+                break;
+            case QuadHotbarAnimation.REGION_TOP:
+                config.quadTopColor = color;
+                break;
+            case QuadHotbarAnimation.REGION_LEFT:
+            default:
+                config.quadLeftColor = color;
+                break;
+        }
+    }
+
+    private static void swapRegionColors(int regionA, int regionB) {
+        DHModConfig config = DHModConfig.INSTANCE;
+        int colorA = getRegionColor(config, regionA);
+        int colorB = getRegionColor(config, regionB);
+        setRegionColor(config, regionA, colorB);
+        setRegionColor(config, regionB, colorA);
     }
 
     /**

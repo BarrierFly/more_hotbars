@@ -12,7 +12,8 @@ import java.util.Map;
 /**
  * Collects the on-screen bounds of HUD elements (vanilla/modded held item tooltip and
  * foreign HUD callbacks) and computes how far a conflicting HUD needs to move so it clears
- * the expanded hotbar and other HUD elements above it.
+ * the expanded hotbar, the held item tooltip, or other HUD elements that were moved out of
+ * the way. HUD elements without such a conflict are left untouched.
  */
 public final class HudBounds {
     public static final Object TOOLTIP_OWNER = new Object();
@@ -110,9 +111,9 @@ public final class HudBounds {
     }
 
     /**
-     * Returns the vertical shift needed so a HUD rectangle clears the hotbar and any
-     * taller/earlier HUD element (such as a multi-line item tooltip) from the previous
-     * frame. Coordinates are the element's unshifted screen bounds.
+     * Returns the vertical shift needed so a HUD rectangle clears the hotbar, the held
+     * item tooltip, and any HUD element that was itself shifted out of the way on the
+     * previous frame. Coordinates are the element's unshifted screen bounds.
      */
     public static float getAvoidShift(Object self, float x1, float y1, float x2, float y2) {
         int offset = QuadHotbarLayout.getHudVerticalOffset();
@@ -146,6 +147,12 @@ public final class HudBounds {
                 if (obstacle == null || !obstacle.hasBounds()) {
                     continue;
                 }
+                // Only the held item tooltip and HUD elements that were themselves moved
+                // out of the way act as obstacles. Unrelated HUD elements that never had
+                // a conflict stay where they are and must not push other HUDs around.
+                if (owner != TOOLTIP_OWNER && !obstacle.avoided) {
+                    continue;
+                }
                 float obstacleWidth = obstacle.maxX - obstacle.minX;
                 float obstacleHeight = obstacle.maxY - obstacle.minY;
                 // Ignore full-screen overlays/vignettes.
@@ -174,6 +181,10 @@ public final class HudBounds {
             if (!changed) {
                 break;
             }
+        }
+        Accumulator selfState = currentFrame.get(self);
+        if (selfState != null) {
+            selfState.avoided = shift > 0.0f;
         }
         return shift;
     }
@@ -222,6 +233,7 @@ public final class HudBounds {
 
     private static final class Accumulator {
         private boolean any;
+        private boolean avoided;
         private float minX;
         private float minY;
         private float maxX;

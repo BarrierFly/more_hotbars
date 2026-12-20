@@ -22,7 +22,7 @@
 4. **物品组颜色** – 每个区域外圈有一层半透明颜色边框标记物品组，颜色随物品组一起旋转/互换，并保存在配置文件中。
 5. **切换动画** – 滚动越界、短按 `R` 或双击数字键时，物品以匀速飞向目标格子并同步缩放；彩色边框的四个角匀速飞向新区域，飞行过程中边框透明化（默认 70%），时长默认 0.2 秒。
 6. **保留原双重快捷栏全部功能** – 双行模式下的长按交换、双击窗口、音效等完全可用。
-7. **HUD 避让** – 状态栏、坐骑生命/跳跃条、经验条与等级、手持物品名称提示、动作栏文字会自动上移；聊天栏与字幕在会与快捷栏区域重叠时也会上移。通过 Fabric HUD API 注册的其他模组 HUD（例如 mc-100days 的日期文字）在检测到与快捷栏区域重叠时，也会自动整体上移到快捷栏上方；还会检测其他模组的多行 HUD tooltip 并上移避让。
+7. **HUD 避让** – 状态栏、坐骑生命/跳跃条、经验条与等级、手持物品名称提示、动作栏文字会自动上移；聊天栏与字幕在会与快捷栏区域重叠时也会上移。通过 Fabric HUD API 注册的其他模组 HUD（例如 mc-100days 的日期文字）仅在与快捷栏区域、手持物品名称提示或已被避让上移的其他 HUD 冲突时才会整体上移；未发生冲突的 HUD 保持原位。
 
 ### 布局说明
 > 　　　　上方：18–26（绿）
@@ -90,7 +90,7 @@ It retains **all** original Double Hotbar features while adding a new ring-shape
 4. **Group colours** – A translucent coloured frame around each region marks its item group. Colours rotate/swap with their groups and persist in the config file.
 5. **Switch animation** – When scrolling across an edge, short-pressing `R` or double-tapping a number key, items fly to their target slots at constant speed while their scale changes in sync. The four corners of each coloured frame fly to the new region and the frame becomes transparent while moving (70% by default). The default duration is 0.2 s.
 6. **All original Double Hotbar features** – double‑bar mode, hold‑to‑swap, double‑tap window, sound effects, etc. remain functional.
-7. **HUD avoidance** – Status bars, mount health/jump bars, experience bar and level, held item name tooltip, and action bar text are shifted upwards; chat and subtitles also move up when they would overlap the hotbar regions. HUD elements registered by other mods through Fabric's HUD API (such as the mc-100days date text) are also detected and shifted upwards as a whole when they would overlap the hotbar regions, and multi-line HUD tooltips from other mods are detected and avoided as well.
+7. **HUD avoidance** – Status bars, mount health/jump bars, experience bar and level, held item name tooltip, and action bar text are shifted upwards; chat and subtitles also move up when they would overlap the hotbar regions. HUD elements registered by other mods through Fabric's HUD API (such as the mc-100days date text) are shifted upwards as a whole only when they conflict with the hotbar regions, the held item tooltip, or another HUD element that has already been moved out of the way; unrelated HUD elements stay in place.
 
 ### Layout
 

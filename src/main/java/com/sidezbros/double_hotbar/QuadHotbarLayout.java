@@ -3,16 +3,22 @@ package com.sidezbros.double_hotbar;
 /**
  * Shared geometry for the quad hotbar.
  *
- * <p>The bottom row is always the real hotbar (inventory slots 0..8). The
- * remaining inventory rows are displayed as a ring around it:</p>
+ * <p>Two display modes are supported and selected by
+ * {@link DHModConfig#quadFullColumnMode}:</p>
  *
- * <pre>
- *              top (18..26)
- *   left (27..35)  bottom (0..8)  right (9..17)
- * </pre>
+ * <ul>
+ *   <li><b>Full-column two-row mode (default)</b>: four complete 9-slot rows in
+ *   a centred 2×2 grid. The top row is fixed (18..26 top-left, 9..17 top-right)
+ *   while the bottom row is dynamic (0..8 and 27..35 swap sides depending on
+ *   {@link DoubleHotbar#leftIsRealHotbar}).</li>
+ *   <li><b>Ring mode</b>: the bottom row is always the real hotbar (0..8), the
+ *   top row is 18..26 and the remaining rows are 3×3 grids on the left (27..35)
+ *   and right (9..17).</li>
+ * </ul>
  *
- * <p>The two side regions are 3x3 grids whose total height matches the two
- * centred hotbar rows. All coordinates are GUI-scaled screen pixels.</p>
+ * <p>Region indices always follow inventory groups: 0 = bottom (0..8),
+ * 1 = right (9..17), 2 = top (18..26), 3 = left (27..35). All coordinates are
+ * GUI-scaled screen pixels.</p>
  */
 public final class QuadHotbarLayout {
     public static final int ROW_WIDTH = 182;
@@ -20,6 +26,8 @@ public final class QuadHotbarLayout {
     public static final int SLOT_PITCH = 20;
     /** Distance between the top edge of the top row and the top edge of the bottom row. */
     public static final int ROW_GAP = 21;
+    /** Horizontal distance between the two columns in full-column mode. */
+    public static final int COLUMN_PITCH = 181;
 
     public static final int BOTTOM_START = 0;
     public static final int RIGHT_START = 9;
@@ -36,6 +44,11 @@ public final class QuadHotbarLayout {
         }
         net.minecraft.client.MinecraftClient client = net.minecraft.client.MinecraftClient.getInstance();
         return client.player != null && !client.player.isSpectator() && !client.options.hudHidden;
+    }
+
+    public static boolean isFullColumnMode() {
+        DHModConfig config = DHModConfig.INSTANCE;
+        return config != null && config.quadFullColumnMode;
     }
 
     /**
@@ -106,8 +119,23 @@ public final class QuadHotbarLayout {
         return scaledWidth / 2 - ROW_WIDTH / 2;
     }
 
+    /** Left column X of the full-column 2×2 layout. */
+    public static float getFullLeftX(int scaledWidth) {
+        return scaledWidth / 2 - COLUMN_PITCH;
+    }
+
+    /** Right column X of the full-column 2×2 layout. */
+    public static float getFullRightX(int scaledWidth) {
+        return getFullLeftX(scaledWidth) + COLUMN_PITCH;
+    }
+
     public static float getBottomY(int scaledHeight) {
-        int shift = DHModConfig.INSTANCE == null ? 0 : DHModConfig.INSTANCE.shift;
+        DHModConfig config = DHModConfig.INSTANCE;
+        int shift = config == null ? 0 : config.shift;
+        if (config != null && config.quadFullColumnMode) {
+            // Historical full-column layout: bottom row top edge at height - 21 - shift.
+            return scaledHeight - 21.0f - shift;
+        }
         // 与原版快捷栏底边对齐（原版背景 y = height - 22），保证整个区域（含 2px 边框）不越界。
         return scaledHeight - 22.0f - shift;
     }
@@ -135,20 +163,15 @@ public final class QuadHotbarLayout {
 
     /**
      * Returns the outer rectangles of the four displayed regions, in the order
-     * bottom, right, top, left.
+     * bottom, right, top, left (matching inventory groups 0..8, 9..17, 18..26, 27..35).
      */
     public static Rect[] getRegions(int scaledWidth, int scaledHeight) {
-        float hotbarX = getHotbarX(scaledWidth);
-        float bottomY = getBottomY(scaledHeight);
-        float topY = getTopY(scaledHeight);
-        float sideSize = getSideSize();
-
-        return new Rect[] {
-                new Rect(hotbarX, bottomY, hotbarX + ROW_WIDTH, bottomY + ROW_HEIGHT),
-                new Rect(getRightSideX(scaledWidth), topY, getRightSideX(scaledWidth) + sideSize, topY + sideSize),
-                new Rect(hotbarX, topY, hotbarX + ROW_WIDTH, topY + ROW_HEIGHT),
-                new Rect(getLeftSideX(scaledWidth), topY, getLeftSideX(scaledWidth) + sideSize, topY + sideSize)
-        };
+        DHModConfig config = DHModConfig.INSTANCE;
+        boolean full = config != null && config.quadFullColumnMode;
+        int shift = config == null ? 0 : config.shift;
+        boolean reverse = config != null && config.reverseBars;
+        return computeRegions(scaledWidth, scaledHeight, full, DoubleHotbar.leftIsRealHotbar,
+                shift, reverse);
     }
 
     /**
@@ -156,28 +179,38 @@ public final class QuadHotbarLayout {
      * order of {@link #getRegions(int, int)}: bottom, right, top, left.
      */
     public static Rect getRegion(int region, int scaledWidth, int scaledHeight) {
-        float hotbarX = getHotbarX(scaledWidth);
-        float bottomY = getBottomY(scaledHeight);
-        float topY = getTopY(scaledHeight);
-        float sideSize = getSideSize();
-
-        switch (region) {
-            case 1:
-                return new Rect(getRightSideX(scaledWidth), topY,
-                        getRightSideX(scaledWidth) + sideSize, topY + sideSize);
-            case 2:
-                return new Rect(hotbarX, topY, hotbarX + ROW_WIDTH, topY + ROW_HEIGHT);
-            case 3:
-                return new Rect(getLeftSideX(scaledWidth), topY,
-                        getLeftSideX(scaledWidth) + sideSize, topY + sideSize);
-            case 0:
-            default:
-                return new Rect(hotbarX, bottomY, hotbarX + ROW_WIDTH, bottomY + ROW_HEIGHT);
+        Rect[] regions = getRegions(scaledWidth, scaledHeight);
+        if (region < 0 || region >= regions.length) {
+            region = 0;
         }
+        return regions[region];
     }
 
     /** X coordinate of the top-left corner of a slot cell (region order bottom, right, top, left). */
     public static float getSlotCellX(int region, int slot, int scaledWidth) {
+        DHModConfig config = DHModConfig.INSTANCE;
+        if (config != null && config.quadFullColumnMode) {
+            float leftX = getFullLeftX(scaledWidth);
+            float rightX = getFullRightX(scaledWidth);
+            boolean leftIsReal = DoubleHotbar.leftIsRealHotbar;
+            float rowX;
+            switch (region) {
+                case 1:
+                    rowX = rightX;
+                    break;
+                case 2:
+                    rowX = leftX;
+                    break;
+                case 3:
+                    rowX = leftIsReal ? rightX : leftX;
+                    break;
+                case 0:
+                default:
+                    rowX = leftIsReal ? leftX : rightX;
+                    break;
+            }
+            return rowX + slot * SLOT_PITCH;
+        }
         if (region == 1 || region == 3) {
             float sideX = region == 1 ? getRightSideX(scaledWidth) : getLeftSideX(scaledWidth);
             return sideX + (slot % 3) * getSideCellSize();
@@ -187,6 +220,15 @@ public final class QuadHotbarLayout {
 
     /** Y coordinate of the top-left corner of a slot cell (region order bottom, right, top, left). */
     public static float getSlotCellY(int region, int slot, int scaledHeight) {
+        DHModConfig config = DHModConfig.INSTANCE;
+        if (config != null && config.quadFullColumnMode) {
+            float bottomY = scaledHeight - 21.0f - config.shift;
+            float topY = bottomY - ROW_GAP;
+            boolean reverse = config.reverseBars;
+            float realY = reverse ? topY : bottomY;
+            float extraY = reverse ? bottomY : topY;
+            return (region == 0 || region == 3) ? realY : extraY;
+        }
         if (region == 1 || region == 3) {
             return getTopY(scaledHeight) + (slot / 3) * getSideCellSize();
         }
@@ -195,7 +237,58 @@ public final class QuadHotbarLayout {
 
     /** Scale applied to a 20x20 slot cell in a region (side regions are scaled down). */
     public static float getSlotScale(int region) {
+        DHModConfig config = DHModConfig.INSTANCE;
+        if (config != null && config.quadFullColumnMode) {
+            return 1.0f;
+        }
         return (region == 1 || region == 3) ? getSideCellSize() / 20.0f : 1.0f;
+    }
+
+    /**
+     * Freezes the geometry of the current layout state so that animations keep
+     * using the coordinates that were valid when they started.
+     */
+    public static LayoutSnapshot captureSnapshot(int scaledWidth, int scaledHeight) {
+        DHModConfig config = DHModConfig.INSTANCE;
+        boolean full = config != null && config.quadFullColumnMode;
+        int shift = config == null ? 0 : config.shift;
+        boolean reverse = config != null && config.reverseBars;
+        return new LayoutSnapshot(scaledWidth, scaledHeight, full, DoubleHotbar.leftIsRealHotbar,
+                shift, reverse);
+    }
+
+    private static Rect[] computeRegions(int scaledWidth, int scaledHeight, boolean fullColumnMode,
+                                         boolean leftIsRealHotbar, int shift, boolean reverseBars) {
+        Rect[] regions = new Rect[4];
+        if (fullColumnMode) {
+            float leftX = getFullLeftX(scaledWidth);
+            float rightX = getFullRightX(scaledWidth);
+            float bottomY = scaledHeight - 21.0f - shift;
+            float topY = bottomY - ROW_GAP;
+            float realY = reverseBars ? topY : bottomY;
+            float extraY = reverseBars ? bottomY : topY;
+
+            float bottomLeftX = leftIsRealHotbar ? leftX : rightX;
+            float bottomRightX = leftIsRealHotbar ? rightX : leftX;
+            regions[0] = new Rect(bottomLeftX, realY, bottomLeftX + ROW_WIDTH, realY + ROW_HEIGHT);
+            regions[1] = new Rect(rightX, extraY, rightX + ROW_WIDTH, extraY + ROW_HEIGHT);
+            regions[2] = new Rect(leftX, extraY, leftX + ROW_WIDTH, extraY + ROW_HEIGHT);
+            regions[3] = new Rect(bottomRightX, realY, bottomRightX + ROW_WIDTH, realY + ROW_HEIGHT);
+            return regions;
+        }
+
+        float hotbarX = getHotbarX(scaledWidth);
+        float bottomY = scaledHeight - 22.0f - shift;
+        float topY = bottomY - ROW_GAP;
+        float sideSize = getSideSize();
+
+        regions[0] = new Rect(hotbarX, bottomY, hotbarX + ROW_WIDTH, bottomY + ROW_HEIGHT);
+        regions[1] = new Rect(getRightSideX(scaledWidth), topY,
+                getRightSideX(scaledWidth) + sideSize, topY + sideSize);
+        regions[2] = new Rect(hotbarX, topY, hotbarX + ROW_WIDTH, topY + ROW_HEIGHT);
+        regions[3] = new Rect(getLeftSideX(scaledWidth), topY,
+                getLeftSideX(scaledWidth) + sideSize, topY + sideSize);
+        return regions;
     }
 
     /**
@@ -229,6 +322,61 @@ public final class QuadHotbarLayout {
 
         int scaledHeight() {
             return net.minecraft.client.MinecraftClient.getInstance().getWindow().getScaledHeight();
+        }
+    }
+
+    /**
+     * Frozen geometry of one layout state. Region indices follow inventory groups
+     * (0 = bottom, 1 = right, 2 = top, 3 = left); slot cells are resolved using the
+     * mode and {@code leftIsRealHotbar} state captured at creation time.
+     */
+    public static final class LayoutSnapshot {
+        private final boolean fullColumnMode;
+        private final boolean leftIsRealHotbar;
+        private final Rect[] regions;
+
+        private LayoutSnapshot(int scaledWidth, int scaledHeight, boolean fullColumnMode,
+                               boolean leftIsRealHotbar, int shift, boolean reverseBars) {
+            this.fullColumnMode = fullColumnMode;
+            this.leftIsRealHotbar = leftIsRealHotbar;
+            this.regions = computeRegions(scaledWidth, scaledHeight, fullColumnMode,
+                    leftIsRealHotbar, shift, reverseBars);
+        }
+
+        public boolean isFullColumnMode() {
+            return fullColumnMode;
+        }
+
+        public boolean isLeftIsRealHotbar() {
+            return leftIsRealHotbar;
+        }
+
+        public Rect getRegion(int region) {
+            if (region < 0 || region >= regions.length) {
+                region = 0;
+            }
+            return regions[region];
+        }
+
+        public float getSlotCellX(int region, int slot) {
+            if (!fullColumnMode && (region == 1 || region == 3)) {
+                return regions[region].x1 + (slot % 3) * getSideCellSize();
+            }
+            return regions[region].x1 + slot * SLOT_PITCH;
+        }
+
+        public float getSlotCellY(int region, int slot) {
+            if (!fullColumnMode && (region == 1 || region == 3)) {
+                return regions[region].y1 + (slot / 3) * getSideCellSize();
+            }
+            return regions[region].y1;
+        }
+
+        public float getSlotScale(int region) {
+            if (!fullColumnMode && (region == 1 || region == 3)) {
+                return getSideCellSize() / 20.0f;
+            }
+            return 1.0f;
         }
     }
 

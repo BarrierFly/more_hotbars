@@ -29,7 +29,10 @@ public class DHModConfig implements ConfigData {
 
     // ========== 四区环形快捷栏模式 ==========
     @ConfigEntry.Gui.Tooltip
-    public boolean quadHotbar = true;               // 启用四区环形快捷栏；关闭后恢复原版双行模式
+    public boolean quadHotbar = true;               // 启用四重快捷栏；关闭后恢复原版双行模式
+
+    @ConfigEntry.Gui.Tooltip
+    public boolean quadFullColumnMode = true;       // true=全列两排模式（默认），false=两主两辅环形模式
 
     // ========== 原版双行模式设置（quadHotbar=false 时有效） ==========
     @ConfigEntry.BoundedDiscrete(min = 1, max = 3)

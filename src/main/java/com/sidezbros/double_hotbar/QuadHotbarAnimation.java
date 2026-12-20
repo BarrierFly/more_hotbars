@@ -3,20 +3,26 @@ package com.sidezbros.double_hotbar;
 import java.util.ArrayList;
 import java.util.List;
 
+import net.minecraft.client.MinecraftClient;
 import net.minecraft.entity.player.PlayerEntity;
 import net.minecraft.item.ItemStack;
 
 /**
  * Client-side animation state for quad hotbar switches.
  *
- * <p>Group switches (scrolling across an edge, the swap key and the modifier
- * key shortcut) move the nine items of every affected group from their old
- * region to their new region. Single-slot swaps only move the two exchanged
- * items. The coloured group frames are animated separately in
- * {@link #getBorderFlights()}.</p>
+ * <p>Group switches move the items of the affected inventory groups from their
+ * old layout position to their new layout position; untouched groups stay
+ * visible as static slots/frames. Single-slot swaps only move the two exchanged
+ * items and never animate a coloured frame. The coloured group frames are
+ * animated separately in {@link #getBorderFlights()}.</p>
  *
- * <p>Item stacks are snapshotted before the inventory is modified, so the
- * animation does not depend on when the server confirms the slot changes.</p>
+ * <p>All screen coordinates, scales and region rectangles are snapshotted when
+ * an animation starts, using the layout state before the switch for the source
+ * and the state after the switch for the destination. This keeps flights stable
+ * even when the switch flips {@link DoubleHotbar#leftIsRealHotbar} or when the
+ * window is resized mid-flight. Item stacks are also snapshotted before the
+ * inventory is modified, so the animation does not depend on when the server
+ * confirms the slot changes.</p>
  */
 public final class QuadHotbarAnimation {
     public static final int REGION_BOTTOM = 0;
@@ -32,6 +38,7 @@ public final class QuadHotbarAnimation {
             QuadHotbarLayout.TOP_START,
             QuadHotbarLayout.LEFT_START
     };
+    private static final int[] IDENTITY_SLOTS = {0, 1, 2, 3, 4, 5, 6, 7, 8};
 
     private static final List<ItemFlight> ITEM_FLIGHTS = new ArrayList<>();
     private static final List<BorderFlight> BORDER_FLIGHTS = new ArrayList<>();
@@ -71,21 +78,71 @@ public final class QuadHotbarAnimation {
     public static void startGroupSwitch(int[] sourceByTarget, ItemStack[][] oldGroups,
                                         int[] targetColors, int durationMs,
                                         int borderTransparencyPercent) {
+        QuadHotbarLayout.LayoutSnapshot layout = currentLayout();
+        startGroupSwitch(layout, layout, sourceByTarget, IDENTITY_SLOTS, oldGroups,
+                targetColors, durationMs, borderTransparencyPercent);
+    }
+
+    /**
+     * Starts a group switch using explicit old/new layout snapshots.
+     *
+     * <p>Entries of {@code sourceByTarget} that are negative mark regions that
+     * are not involved in the switch: their slots stay visible and no frame
+     * flight is created for them.</p>
+     */
+    public static void startGroupSwitch(QuadHotbarLayout.LayoutSnapshot fromLayout,
+                                        QuadHotbarLayout.LayoutSnapshot toLayout,
+                                        int[] sourceByTarget, ItemStack[][] oldGroups,
+                                        int[] targetColors, int durationMs,
+                                        int borderTransparencyPercent) {
+        startGroupSwitch(fromLayout, toLayout, sourceByTarget, IDENTITY_SLOTS, oldGroups,
+                targetColors, durationMs, borderTransparencyPercent);
+    }
+
+    /**
+     * Starts a group switch with an arbitrary slot mapping.
+     *
+     * @param sourceSlotByTargetSlot for each target slot, the source slot it receives
+     */
+    public static void startGroupSwitch(QuadHotbarLayout.LayoutSnapshot fromLayout,
+                                        QuadHotbarLayout.LayoutSnapshot toLayout,
+                                        int[] sourceByTarget,
+                                        int[] sourceSlotByTargetSlot,
+                                        ItemStack[][] oldGroups,
+                                        int[] targetColors, int durationMs,
+                                        int borderTransparencyPercent) {
         reset();
         if (durationMs <= 0) {
             return;
         }
+        if (fromLayout == null || toLayout == null || oldGroups == null
+                || sourceByTarget == null || sourceSlotByTargetSlot == null
+                || targetColors == null) {
+            return;
+        }
 
         for (int target = 0; target < REGION_COUNT; target++) {
-            int source = sourceByTarget[target];
-            for (int slot = 0; slot < SLOTS_PER_REGION; slot++) {
-                HIDDEN_TARGETS[target][slot] = true;
-                ItemStack stack = oldGroups[source][slot];
+            int source = target < sourceByTarget.length ? sourceByTarget[target] : -1;
+            if (source < 0 || source >= REGION_COUNT) {
+                continue;
+            }
+            for (int targetSlot = 0; targetSlot < SLOTS_PER_REGION; targetSlot++) {
+                int sourceSlot = targetSlot < sourceSlotByTargetSlot.length
+                        ? sourceSlotByTargetSlot[targetSlot] : targetSlot;
+                if (sourceSlot < 0 || sourceSlot >= SLOTS_PER_REGION) {
+                    sourceSlot = targetSlot;
+                }
+                HIDDEN_TARGETS[target][targetSlot] = true;
+                ItemStack stack = oldGroups[source][sourceSlot];
                 if (!stack.isEmpty()) {
-                    ITEM_FLIGHTS.add(new ItemFlight(source, slot, target, slot, stack));
+                    ITEM_FLIGHTS.add(new ItemFlight(
+                            source, sourceSlot, target, targetSlot, stack,
+                            fromLayout, toLayout));
                 }
             }
-            BORDER_FLIGHTS.add(new BorderFlight(source, target, targetColors[target]));
+            int color = target < targetColors.length ? targetColors[target] : 0xFFFFFF;
+            BORDER_FLIGHTS.add(new BorderFlight(source, target, color,
+                    fromLayout, toLayout));
         }
 
         begin(durationMs, borderTransparencyPercent);
@@ -99,21 +156,51 @@ public final class QuadHotbarAnimation {
                                            int toRegion, int toSlot,
                                            ItemStack fromStack, ItemStack toStack,
                                            int durationMs, int borderTransparencyPercent) {
+        QuadHotbarLayout.LayoutSnapshot layout = currentLayout();
+        startSingleSlotSwap(layout, layout, fromRegion, fromSlot, toRegion, toSlot,
+                fromStack, toStack, durationMs, borderTransparencyPercent);
+    }
+
+    /**
+     * Starts a single-slot animation using explicit layout snapshots for the
+     * source and destination positions.
+     */
+    public static void startSingleSlotSwap(QuadHotbarLayout.LayoutSnapshot fromLayout,
+                                           QuadHotbarLayout.LayoutSnapshot toLayout,
+                                           int fromRegion, int fromSlot,
+                                           int toRegion, int toSlot,
+                                           ItemStack fromStack, ItemStack toStack,
+                                           int durationMs, int borderTransparencyPercent) {
         reset();
         if (durationMs <= 0) {
+            return;
+        }
+        if (fromLayout == null || toLayout == null) {
             return;
         }
 
         HIDDEN_TARGETS[fromRegion][fromSlot] = true;
         HIDDEN_TARGETS[toRegion][toSlot] = true;
-        if (!fromStack.isEmpty()) {
-            ITEM_FLIGHTS.add(new ItemFlight(fromRegion, fromSlot, toRegion, toSlot, fromStack));
+        if (fromStack != null && !fromStack.isEmpty()) {
+            ITEM_FLIGHTS.add(new ItemFlight(fromRegion, fromSlot, toRegion, toSlot,
+                    fromStack, fromLayout, toLayout));
         }
-        if (!toStack.isEmpty()) {
-            ITEM_FLIGHTS.add(new ItemFlight(toRegion, toSlot, fromRegion, fromSlot, toStack));
+        if (toStack != null && !toStack.isEmpty()) {
+            ITEM_FLIGHTS.add(new ItemFlight(toRegion, toSlot, fromRegion, fromSlot,
+                    toStack, fromLayout, toLayout));
         }
 
         begin(durationMs, borderTransparencyPercent);
+    }
+
+    private static QuadHotbarLayout.LayoutSnapshot currentLayout() {
+        MinecraftClient client = MinecraftClient.getInstance();
+        if (client == null || client.getWindow() == null) {
+            return null;
+        }
+        return QuadHotbarLayout.captureSnapshot(
+                client.getWindow().getScaledWidth(),
+                client.getWindow().getScaledHeight());
     }
 
     private static void begin(int durationMs, int borderTransparencyPercent) {
@@ -171,6 +258,22 @@ public final class QuadHotbarAnimation {
         return !BORDER_FLIGHTS.isEmpty();
     }
 
+    /**
+     * Whether the static frame of the given target region is replaced by a
+     * flying frame during the current animation.
+     */
+    public static boolean isTargetRegionAnimated(int region) {
+        if (!running) {
+            return false;
+        }
+        for (BorderFlight flight : BORDER_FLIGHTS) {
+            if (flight.toRegion == region) {
+                return true;
+            }
+        }
+        return false;
+    }
+
     public static List<ItemFlight> getItemFlights() {
         return ITEM_FLIGHTS;
     }
@@ -190,14 +293,28 @@ public final class QuadHotbarAnimation {
         public final int toRegion;
         public final int toSlot;
         public final ItemStack stack;
+        public final float fromX;
+        public final float fromY;
+        public final float toX;
+        public final float toY;
+        public final float fromScale;
+        public final float toScale;
 
         private ItemFlight(int fromRegion, int fromSlot, int toRegion, int toSlot,
-                           ItemStack stack) {
+                           ItemStack stack,
+                           QuadHotbarLayout.LayoutSnapshot fromLayout,
+                           QuadHotbarLayout.LayoutSnapshot toLayout) {
             this.fromRegion = fromRegion;
             this.fromSlot = fromSlot;
             this.toRegion = toRegion;
             this.toSlot = toSlot;
             this.stack = stack;
+            this.fromX = fromLayout.getSlotCellX(fromRegion, fromSlot);
+            this.fromY = fromLayout.getSlotCellY(fromRegion, fromSlot);
+            this.toX = toLayout.getSlotCellX(toRegion, toSlot);
+            this.toY = toLayout.getSlotCellY(toRegion, toSlot);
+            this.fromScale = fromLayout.getSlotScale(fromRegion);
+            this.toScale = toLayout.getSlotScale(toRegion);
         }
     }
 
@@ -205,11 +322,17 @@ public final class QuadHotbarAnimation {
         public final int fromRegion;
         public final int toRegion;
         public final int rgb;
+        public final QuadHotbarLayout.Rect fromRect;
+        public final QuadHotbarLayout.Rect toRect;
 
-        private BorderFlight(int fromRegion, int toRegion, int rgb) {
+        private BorderFlight(int fromRegion, int toRegion, int rgb,
+                             QuadHotbarLayout.LayoutSnapshot fromLayout,
+                             QuadHotbarLayout.LayoutSnapshot toLayout) {
             this.fromRegion = fromRegion;
             this.toRegion = toRegion;
             this.rgb = rgb;
+            this.fromRect = fromLayout.getRegion(fromRegion);
+            this.toRect = toLayout.getRegion(toRegion);
         }
     }
 }

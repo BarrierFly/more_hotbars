@@ -62,14 +62,24 @@ public abstract class InGameHudMixin {
 	}
 
 	/**
-	 * 绘制四重快捷栏：
-	 * 下方 0~8、上方 18~26，左右各一个 3×3 的侧边区域（左 27~35、右 9~17）。
-	 * 下方 0~8 永远是真实快捷栏，高亮始终在下方。
+	 * 绘制四重快捷栏：按配置分派到全列两排模式或两主两辅环形模式。
 	 */
 	private void renderQuadHotbar(DrawContext context, RenderTickCounter tickCounter) {
 		PlayerEntity player = getCameraPlayer();
 		if (player == null || DHModConfig.INSTANCE.disableMod) return;
+		if (DHModConfig.INSTANCE.quadFullColumnMode) {
+			renderQuadHotbarFullColumn(context, tickCounter, player);
+		} else {
+			renderQuadHotbarRing(context, tickCounter, player);
+		}
+	}
 
+	/**
+	 * 绘制两主两辅环形快捷栏：
+	 * 下方 0~8、上方 18~26，左右各一个 3×3 的侧边区域（左 27~35、右 9~17）。
+	 * 下方 0~8 永远是真实快捷栏，高亮始终在下方。
+	 */
+	private void renderQuadHotbarRing(DrawContext context, RenderTickCounter tickCounter, PlayerEntity player) {
 		MinecraftClient client = MinecraftClient.getInstance();
 		Arm offhandArm = player.getMainArm().getOpposite();
 		int screenWidth = context.getScaledWindowWidth();
@@ -122,17 +132,15 @@ public abstract class InGameHudMixin {
 
 		// ---- 区域外圈彩色边框（颜色是物品组标记） ----
 		DHModConfig config = DHModConfig.INSTANCE;
-		if (animating && QuadHotbarAnimation.hasBorderFlights()) {
-			drawAnimatedRegionBorders(context, screenWidth, screenHeight, animationProgress);
-		} else {
-			drawRegionBorder(context, hotbarX, bottomY, hotbarX + QuadHotbarLayout.ROW_WIDTH,
-					bottomY + QuadHotbarLayout.ROW_HEIGHT, config.quadBottomColor);
-			drawRegionBorder(context, hotbarX, topY, hotbarX + QuadHotbarLayout.ROW_WIDTH,
-					topY + QuadHotbarLayout.ROW_HEIGHT, config.quadTopColor);
-			drawRegionBorder(context, leftSideX, topY, leftSideX + sideSize, topY + sideSize,
-					config.quadLeftColor);
-			drawRegionBorder(context, rightSideX, topY, rightSideX + sideSize, topY + sideSize,
-					config.quadRightColor);
+		boolean borderFlights = animating && QuadHotbarAnimation.hasBorderFlights();
+		for (int region = 0; region < QuadHotbarAnimation.REGION_COUNT; region++) {
+			if (borderFlights && QuadHotbarAnimation.isTargetRegionAnimated(region)) continue;
+			QuadHotbarLayout.Rect rect = QuadHotbarLayout.getRegion(region, screenWidth, screenHeight);
+			drawRegionBorder(context, rect.x1, rect.y1, rect.x2, rect.y2,
+					colorForRegion(config, region));
+		}
+		if (borderFlights) {
+			drawAnimatedRegionBorders(context, animationProgress);
 		}
 
 		// 高亮只画在下方真实快捷栏
@@ -179,6 +187,136 @@ public abstract class InGameHudMixin {
 						indicatorX, indicatorY + 18 - progressHeight,
 						18, progressHeight);
 			}
+		}
+	}
+
+	/**
+	 * 绘制全列两排 2×2 快捷栏（默认模式）：
+	 * 左上固定 18~26、右上固定 9~17；下方动态行按 leftIsRealHotbar 显示
+	 * 0~8 与 27~35。reverseBars 交换上下两排位置。
+	 */
+	@Unique
+	private void renderQuadHotbarFullColumn(DrawContext context, RenderTickCounter tickCounter,
+											PlayerEntity player) {
+		MinecraftClient client = MinecraftClient.getInstance();
+		DHModConfig config = DHModConfig.INSTANCE;
+		Arm offhandArm = player.getMainArm().getOpposite();
+		int screenWidth = context.getScaledWindowWidth();
+		int screenHeight = context.getScaledWindowHeight();
+
+		int leftX = screenWidth / 2 - QuadHotbarLayout.COLUMN_PITCH;
+		int rightX = leftX + QuadHotbarLayout.COLUMN_PITCH;
+		int bottomY = screenHeight - 21 - config.shift;
+		int topY = bottomY - QuadHotbarLayout.ROW_GAP;
+		int realHotbarY = config.reverseBars ? topY : bottomY;
+		int extraY = config.reverseBars ? bottomY : topY;
+
+		// 区域索引对应 inventory 组：0=底部动态行，1=右上固定行，2=左上固定行，3=另一底部动态行。
+		QuadHotbarLayout.Rect[] regions = QuadHotbarLayout.getRegions(screenWidth, screenHeight);
+
+		int highlightSlot = DoubleHotbar.extendedHotbarSlot % 9;
+		if (highlightSlot < 0) highlightSlot = 0;
+
+		boolean animating = QuadHotbarAnimation.isActive();
+		float animationProgress = animating ? QuadHotbarAnimation.getProgress() : 0.0f;
+
+		// ---- 四行 182×22 背景 ----
+		context.drawGuiTexture(RenderPipelines.GUI_TEXTURED, HOTBAR_TEXTURE, leftX, extraY, 182, 22);
+		context.drawGuiTexture(RenderPipelines.GUI_TEXTURED, HOTBAR_TEXTURE, rightX, extraY, 182, 22);
+		context.drawGuiTexture(RenderPipelines.GUI_TEXTURED, HOTBAR_TEXTURE, leftX, realHotbarY, 182, 22);
+		context.drawGuiTexture(RenderPipelines.GUI_TEXTURED, HOTBAR_TEXTURE, rightX, realHotbarY, 182, 22);
+
+		// ---- 副手槽位背景（放在左右两列外侧，与真实快捷栏行对齐） ----
+		ItemStack offhand = player.getOffHandStack();
+		int offhandBgX = 0;
+		int offhandItemX = 0;
+		int offhandBgY = realHotbarY - 1;
+		if (!offhand.isEmpty()) {
+			if (offhandArm == Arm.LEFT) {
+				offhandBgX = leftX - 29;
+				offhandItemX = offhandBgX + 3;
+				context.drawGuiTexture(RenderPipelines.GUI_TEXTURED, HOTBAR_OFFHAND_LEFT_TEXTURE,
+						offhandBgX, offhandBgY, 29, 24);
+			} else {
+				offhandBgX = rightX + QuadHotbarLayout.ROW_WIDTH;
+				offhandItemX = offhandBgX + 10;
+				context.drawGuiTexture(RenderPipelines.GUI_TEXTURED, HOTBAR_OFFHAND_RIGHT_TEXTURE,
+						offhandBgX, offhandBgY, 29, 24);
+			}
+		}
+
+		// ---- 四行彩色边框（每行按当前显示的 inventory 组取色；静态/动画分开绘制） ----
+		boolean borderFlights = animating && QuadHotbarAnimation.hasBorderFlights();
+		for (int region = 0; region < QuadHotbarAnimation.REGION_COUNT; region++) {
+			if (borderFlights && QuadHotbarAnimation.isTargetRegionAnimated(region)) continue;
+			QuadHotbarLayout.Rect rect = regions[region];
+			drawRegionBorder(context, rect.x1, rect.y1, rect.x2, rect.y2,
+					colorForRegion(config, region));
+		}
+		if (borderFlights) {
+			drawAnimatedRegionBorders(context, animationProgress);
+		}
+
+		// ---- 选中高亮：只画在真实快捷栏所在行（区域 0） ----
+		QuadHotbarLayout.Rect realRow = regions[QuadHotbarAnimation.REGION_BOTTOM];
+		context.drawGuiTexture(RenderPipelines.GUI_TEXTURED, HOTBAR_SELECTION_TEXTURE,
+				Math.round(realRow.x1) + highlightSlot * QuadHotbarLayout.SLOT_PITCH - 1,
+				Math.round(realRow.y1) - 1, 24, 23);
+
+		// ---- 四行物品（隐藏动画目标槽，含选中格冷却遮罩） ----
+		int seed = 1;
+		for (int region = 0; region < QuadHotbarAnimation.REGION_COUNT; region++) {
+			QuadHotbarLayout.Rect rect = regions[region];
+			seed = renderItems(context, tickCounter, player, region * 9,
+					Math.round(rect.x1), Math.round(rect.y1),
+					region == QuadHotbarAnimation.REGION_BOTTOM, highlightSlot, seed);
+		}
+
+		if (animating) {
+			seed = renderFlyingItems(context, tickCounter, player, seed);
+		}
+
+		if (!offhand.isEmpty()) {
+			renderHotbarItem(context, offhandItemX, offhandBgY + 4, tickCounter, player, offhand, seed);
+		}
+
+		// ---- 攻击指示器（放在左右两列外侧，与真实快捷栏行对齐） ----
+		if (client.options.getAttackIndicator().getValue() == AttackIndicator.HOTBAR) {
+			float cooldown = player.getAttackCooldownProgress(0.0F);
+			if (cooldown < 1.0F) {
+				int indicatorX;
+				if (offhandArm == Arm.RIGHT) {
+					// 左手持械：指示器在最左侧
+					indicatorX = leftX - 22;
+				} else {
+					indicatorX = rightX + QuadHotbarLayout.ROW_WIDTH + 6;
+				}
+				int indicatorY = realHotbarY + 2;
+				int progressHeight = (int) (cooldown * 19.0F);
+				context.drawGuiTexture(RenderPipelines.GUI_TEXTURED, HOTBAR_ATTACK_INDICATOR_BACKGROUND_TEXTURE,
+						indicatorX, indicatorY, 18, 18);
+				context.drawGuiTexture(RenderPipelines.GUI_TEXTURED, HOTBAR_ATTACK_INDICATOR_PROGRESS_TEXTURE,
+						18, 18,
+						0, 18 - progressHeight,
+						indicatorX, indicatorY + 18 - progressHeight,
+						18, progressHeight);
+			}
+		}
+	}
+
+	/** 区域索引（inventory 组）对应的颜色字段。 */
+	@Unique
+	private static int colorForRegion(DHModConfig config, int region) {
+		switch (region) {
+			case QuadHotbarAnimation.REGION_RIGHT:
+				return config.quadRightColor;
+			case QuadHotbarAnimation.REGION_TOP:
+				return config.quadTopColor;
+			case QuadHotbarAnimation.REGION_LEFT:
+				return config.quadLeftColor;
+			case QuadHotbarAnimation.REGION_BOTTOM:
+			default:
+				return config.quadBottomColor;
 		}
 	}
 
@@ -264,21 +402,13 @@ public abstract class InGameHudMixin {
 	private int renderFlyingItems(DrawContext context, RenderTickCounter tickCounter,
 								  PlayerEntity player, int seed) {
 		float progress = QuadHotbarAnimation.getProgress();
-		int screenWidth = context.getScaledWindowWidth();
-		int screenHeight = context.getScaledWindowHeight();
 		for (QuadHotbarAnimation.ItemFlight flight : QuadHotbarAnimation.getItemFlights()) {
 			if (flight.stack.isEmpty()) continue;
 
-			float fromX = QuadHotbarLayout.getSlotCellX(flight.fromRegion, flight.fromSlot, screenWidth);
-			float fromY = QuadHotbarLayout.getSlotCellY(flight.fromRegion, flight.fromSlot, screenHeight);
-			float toX = QuadHotbarLayout.getSlotCellX(flight.toRegion, flight.toSlot, screenWidth);
-			float toY = QuadHotbarLayout.getSlotCellY(flight.toRegion, flight.toSlot, screenHeight);
-			float fromScale = QuadHotbarLayout.getSlotScale(flight.fromRegion);
-			float toScale = QuadHotbarLayout.getSlotScale(flight.toRegion);
-
-			float x = lerp(progress, fromX, toX);
-			float y = lerp(progress, fromY, toY);
-			float scale = lerp(progress, fromScale, toScale);
+			// 坐标、缩放均使用动画开始时快照的旧/新布局值
+			float x = lerp(progress, flight.fromX, flight.toX);
+			float y = lerp(progress, flight.fromY, flight.toY);
+			float scale = lerp(progress, flight.fromScale, flight.toScale);
 
 			context.getMatrices().pushMatrix();
 			context.getMatrices().translate(x, y);
@@ -289,16 +419,13 @@ public abstract class InGameHudMixin {
 		return seed;
 	}
 
-	/** Draws the four coloured frames while they travel from source to target. */
+	/** Draws the coloured frames that are currently travelling from source to target. */
 	@Unique
-	private void drawAnimatedRegionBorders(DrawContext context, int screenWidth, int screenHeight,
-										   float progress) {
+	private void drawAnimatedRegionBorders(DrawContext context, float progress) {
 		int alpha = QuadHotbarAnimation.getBorderAlpha();
 		for (QuadHotbarAnimation.BorderFlight flight : QuadHotbarAnimation.getBorderFlights()) {
-			QuadHotbarLayout.Rect from = QuadHotbarLayout.getRegion(
-					flight.fromRegion, screenWidth, screenHeight);
-			QuadHotbarLayout.Rect to = QuadHotbarLayout.getRegion(
-					flight.toRegion, screenWidth, screenHeight);
+			QuadHotbarLayout.Rect from = flight.fromRect;
+			QuadHotbarLayout.Rect to = flight.toRect;
 			drawRegionBorder(context,
 					lerp(progress, from.x1, to.x1),
 					lerp(progress, from.y1, to.y1),

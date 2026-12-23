@@ -678,7 +678,9 @@ public class DoubleHotbar implements ClientModInitializer {
 
     /**
      * 全列两排左右按区调换：整列左右区域作为整体交换，组内 9 格顺序不变。
-     * 交换 inventory 18~26 ↔ 9~17，颜色 top↔right，翻转 leftIsRealHotbar 与 extendedHotbarSlot 所在侧。
+     * 交换 inventory 18~26 ↔ 9~17 与 0~8 ↔ 27~35，颜色 bottom↔left、top↔right。
+     * 不翻转 leftIsRealHotbar，也不移动 extendedHotbarSlot，所以选中格停留在原屏幕位置，
+     * 只有物品在它下方交换。
      */
     private static void swapLeftRightFullColumn() {
         MinecraftClient client = MinecraftClient.getInstance();
@@ -688,25 +690,26 @@ public class DoubleHotbar implements ClientModInitializer {
         QuadHotbarLayout.Snapshot fromLayout = captureLayout();
 
         swapTwoEntireRows(TOP_START, RIGHT_START);
+        swapTwoEntireRows(BOTTOM_START, LEFT_START);
+        swapRegionColors(QuadHotbarAnimation.REGION_BOTTOM, QuadHotbarAnimation.REGION_LEFT);
         swapRegionColors(QuadHotbarAnimation.REGION_TOP, QuadHotbarAnimation.REGION_RIGHT);
-
-        leftIsRealHotbar = !leftIsRealHotbar;
-        extendedHotbarSlot = extendedHotbarSlot < 9
-                ? extendedHotbarSlot + 9
-                : extendedHotbarSlot - 9;
         DHModConfig.save();
         QuadHotbarLayout.Snapshot toLayout = captureLayout();
 
-        // 0~8 与 27~35 的 inventory 内容不变，但 leftIsRealHotbar 翻转后它们换到另一侧，因此四组都参与动画。
+        // 四组都参与动画：bottom<-left、right<-top、top<-right、left<-bottom。
         int[] sources = identitySources();
+        sources[QuadHotbarAnimation.REGION_BOTTOM] = QuadHotbarAnimation.REGION_LEFT;
         sources[QuadHotbarAnimation.REGION_RIGHT] = QuadHotbarAnimation.REGION_TOP;
         sources[QuadHotbarAnimation.REGION_TOP] = QuadHotbarAnimation.REGION_RIGHT;
+        sources[QuadHotbarAnimation.REGION_LEFT] = QuadHotbarAnimation.REGION_BOTTOM;
         startGroupAnimation(sources, null, ANIMATE_ALL_REGIONS, before, fromLayout, toLayout);
         playWoosh();
     }
 
     /**
      * 全列两排左右完全镜像：整幅 2×2 左右镜像，左右区域互换且每个区域 9 格顺序反转。
+     * 不翻转 leftIsRealHotbar，也不移动 extendedHotbarSlot，所以选中格停留在原屏幕位置，
+     * 只有物品在它下方镜像交换。
      */
     private static void mirrorLeftRightFullColumn() {
         MinecraftClient client = MinecraftClient.getInstance();
@@ -719,29 +722,22 @@ public class DoubleHotbar implements ClientModInitializer {
         for (int i = 0; i < 9; i++) {
             swapSlots(TOP_START + i, RIGHT_START + (8 - i));
         }
-        // 反转行 0~8
-        for (int i = 0; i < 4; i++) {
-            swapSlots(BOTTOM_START + i, BOTTOM_START + (8 - i));
-        }
-        // 反转行 27~35
-        for (int i = 0; i < 4; i++) {
-            swapSlots(LEFT_START + i, LEFT_START + (8 - i));
+        // 0~8 ↔ 27~35 反向交换：(0+i) ↔ (35-i)
+        for (int i = 0; i < 9; i++) {
+            swapSlots(BOTTOM_START + i, LEFT_START + (8 - i));
         }
 
+        swapRegionColors(QuadHotbarAnimation.REGION_BOTTOM, QuadHotbarAnimation.REGION_LEFT);
         swapRegionColors(QuadHotbarAnimation.REGION_TOP, QuadHotbarAnimation.REGION_RIGHT);
-
-        leftIsRealHotbar = !leftIsRealHotbar;
-        int oldIndex = extendedHotbarSlot % 9;
-        if (oldIndex < 0) oldIndex = 0;
-        int newIndex = 8 - oldIndex;
-        extendedHotbarSlot = (leftIsRealHotbar ? 0 : 9) + newIndex;
-        client.player.getInventory().selectedSlot = newIndex;
         DHModConfig.save();
         QuadHotbarLayout.Snapshot toLayout = captureLayout();
 
+        // 四组都镜像交换：bottom<-left、right<-top、top<-right、left<-bottom，且组内顺序反转。
         int[] sources = identitySources();
+        sources[QuadHotbarAnimation.REGION_BOTTOM] = QuadHotbarAnimation.REGION_LEFT;
         sources[QuadHotbarAnimation.REGION_RIGHT] = QuadHotbarAnimation.REGION_TOP;
         sources[QuadHotbarAnimation.REGION_TOP] = QuadHotbarAnimation.REGION_RIGHT;
+        sources[QuadHotbarAnimation.REGION_LEFT] = QuadHotbarAnimation.REGION_BOTTOM;
         int[][] slotMap = new int[QuadHotbarAnimation.REGION_COUNT][QuadHotbarAnimation.SLOTS_PER_REGION];
         for (int region = 0; region < QuadHotbarAnimation.REGION_COUNT; region++) {
             for (int slot = 0; slot < QuadHotbarAnimation.SLOTS_PER_REGION; slot++) {

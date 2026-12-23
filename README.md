@@ -50,14 +50,13 @@
   - `holdToSwap=false`：每次按 `R` 执行整行上下调换；`Ctrl` + `R` 只交换真实快捷栏行与其上方行。
   - 所有行交换继续遵循 `useSwapForHotbar` 的 `SWAP` / `PICKUP` 行为，并播放 woosh 音效。
 - **左右按区调换键**（`key.double_hotbar.swap_left_right`，默认未绑定）：整列左右区域作为整体交换，组内 9 格顺序不变：
-  - inventory 18–26 ↔ 9–17（同索引 `i ↔ i`）；颜色 `top ↔ right`；
-  - 翻转 `leftIsRealHotbar`，`extendedHotbarSlot` 左右侧翻转并保持同一格索引（`<9 ? +9 : -9`），`selectedSlot` 不变；
-  - 左上↔右上、左下↔右下；0–8 真实快捷栏行移到另一侧后仍是真实快捷栏；
-  - 四组都做左右飞行动画（包括因 `leftIsRealHotbar` 翻转而视觉换边的 0–8 与 27–35），旧布局坐标为起点、新布局坐标为终点；播放 woosh。
+  - inventory 18–26 ↔ 9–17 与 0–8 ↔ 27–35（同索引 `i ↔ i`）；颜色 `top ↔ right`、`bottom ↔ left`；
+  - 不翻转 `leftIsRealHotbar`，也不移动 `extendedHotbarSlot`，因此选中高亮保留在原屏幕位置，只有物品在它下方交换；
+  - 左上↔右上、左下↔右下，全部 36 格物品左右飞行动画；播放 woosh。
 - **左右完全镜像键**（`key.double_hotbar.mirror_left_right`，默认未绑定）：整幅 2×2 左右镜像，左右区域互换且每个区域 9 格顺序反转：
-  - 固定置换（与操作前 `leftIsRealHotbar` 无关）：`18+i ↔ 17-i`（i=0..8，即 18↔17、19↔16、…、26↔9）；反转行 0–8（`i ↔ 8-i`，i=0..3）；反转行 27–35（`27+i ↔ 35-i`，i=0..3）；
-  - 颜色 `top ↔ right`（bottom/left 颜色保留在各自行内容上，翻转 `leftIsRealHotbar` 后渲染到另一侧）；
-  - 翻转 `leftIsRealHotbar`；`oldIndex = extendedHotbarSlot % 9`，`newIndex = 8 - oldIndex`，`extendedHotbarSlot = (leftIsRealHotbar ? 0 : 9) + newIndex`，同步 `selectedSlot = newIndex`；
+  - 固定置换：`18+i ↔ 17-i`（i=0..8，即 18↔17、19↔16、…、26↔9）；`0+i ↔ 35-i`（i=0..8，即 0↔35、1↔34、…、8↔27）；
+  - 颜色 `top ↔ right`、`bottom ↔ left`；
+  - 不翻转 `leftIsRealHotbar`，也不移动 `extendedHotbarSlot`，因此选中高亮保留在原屏幕位置，只有物品在它下方镜像交换；
   - 全部 36 格物品按镜像目标位置飞行（槽位映射 `i → 8-i`、组左右互换），四条彩色边框随组飞向新位置并使用新颜色；播放 woosh。
 
 ### 两主两辅环形模式（`quadFullColumnMode=false`）
@@ -181,14 +180,13 @@ It retains **all** original Double Hotbar features and provides two switchable d
   - `holdToSwap=false`: each `R` press swaps the whole rows vertically; `Ctrl` + `R` swaps only the real hotbar row with the row above it.
   - All row swaps continue to honour `useSwapForHotbar` (`SWAP` / `PICKUP`) and play the woosh sound.
 - **Swap left/right areas key** (`key.double_hotbar.swap_left_right`, unbound by default): swaps the left and right columns as whole areas, keeping the 9-slot order within each group:
-  - inventory 18–26 ↔ 9–17 (same index `i ↔ i`); colours `top ↔ right`;
-  - flips `leftIsRealHotbar`; `extendedHotbarSlot` flips to the other side with the same slot index (`<9 ? +9 : -9`); `selectedSlot` is unchanged;
-  - top-left ↔ top-right and bottom-left ↔ bottom-right; slots 0–8 move to the other side and remain the real hotbar;
-  - all four groups fly left/right (including 0–8 and 27–35, which visually change sides because `leftIsRealHotbar` flips), using old-layout coordinates as the start and new-layout coordinates as the end; woosh plays.
+  - inventory 18–26 ↔ 9–17 and 0–8 ↔ 27–35 (same index `i ↔ i`); colours `top ↔ right` and `bottom ↔ left`;
+  - `leftIsRealHotbar` and `extendedHotbarSlot` are left unchanged, so the selection highlight stays at its current on-screen position and only the items swap underneath it;
+  - all 36 items fly left/right; woosh plays.
 - **Mirror left/right key** (`key.double_hotbar.mirror_left_right`, unbound by default): mirrors the whole 2×2 grid left-to-right, swapping the left/right areas and reversing the 9-slot order in every area:
-  - fixed permutation (independent of `leftIsRealHotbar`): `18+i ↔ 17-i` (i=0..8, i.e. 18↔17, 19↔16, …, 26↔9); reverse row 0–8 (`i ↔ 8-i`, i=0..3); reverse row 27–35 (`27+i ↔ 35-i`, i=0..3);
-  - colours `top ↔ right` (bottom/left colours stay on their row contents and are rendered on the other side after `leftIsRealHotbar` flips);
-  - flips `leftIsRealHotbar`; `oldIndex = extendedHotbarSlot % 9`, `newIndex = 8 - oldIndex`, `extendedHotbarSlot = (leftIsRealHotbar ? 0 : 9) + newIndex`, and `selectedSlot = newIndex` is synced;
+  - fixed permutation: `18+i ↔ 17-i` (i=0..8, i.e. 18↔17, 19↔16, …, 26↔9); `0+i ↔ 35-i` (i=0..8, i.e. 0↔35, 1↔34, …, 8↔27);
+  - colours `top ↔ right` and `bottom ↔ left`;
+  - `leftIsRealHotbar` and `extendedHotbarSlot` are left unchanged, so the selection highlight stays at its current on-screen position and only the items mirror underneath it;
   - all 36 items fly to their mirrored target positions (slot mapping `i → 8-i`, groups swapped left/right), and the four coloured frames fly with their groups using the new colours; woosh plays.
 
 ### Two-Main Two-Side Ring Mode (`quadFullColumnMode=false`)

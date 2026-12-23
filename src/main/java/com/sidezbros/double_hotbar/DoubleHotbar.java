@@ -610,9 +610,9 @@ public class DoubleHotbar implements ClientModInitializer {
 
     /**
      * 全列两排：左右按区调换。整列左右区域作为整体交换，组内 9 格顺序不变。
-     * 交换 inventory 行 18~26 <-> 9~17（同索引），交换颜色 top<->right，
-     * 翻转 leftIsRealHotbar 与 extendedHotbarSlot 的左右侧，selectedSlot 不变。
-     * 四组都做左右飞行动画（旧布局坐标 -> 新布局坐标）。
+     * 交换 inventory 行 18~26 <-> 9~17 与 0~8 <-> 27~35，交换颜色 bottom<->left、
+     * top<->right。不翻转 leftIsRealHotbar，也不移动 extendedHotbarSlot，所以选中格
+     * 停留在原屏幕位置，只有物品在它下方交换。四组都做左右飞行动画。
      */
     private static void performSwapLeftRight() {
         MinecraftClient client = MinecraftClient.getInstance();
@@ -622,28 +622,29 @@ public class DoubleHotbar implements ClientModInitializer {
         ItemStack[][] before = QuadHotbarAnimation.snapshot(client.player);
 
         swapTwoEntireRows(TOP_START, RIGHT_START);
+        swapTwoEntireRows(BOTTOM_START, LEFT_START);
         int top = config.quadTopColor;
         int right = config.quadRightColor;
         config.quadTopColor = right;
         config.quadRightColor = top;
+        int bottom = config.quadBottomColor;
+        int left = config.quadLeftColor;
+        config.quadBottomColor = left;
+        config.quadLeftColor = bottom;
         DHModConfig.save();
 
-        leftIsRealHotbar = !leftIsRealHotbar;
-        extendedHotbarSlot = extendedHotbarSlot < 9
-                ? extendedHotbarSlot + 9 : extendedHotbarSlot - 9;
-
         QuadHotbarLayout.LayoutSnapshot toLayout = captureLayout();
-        // 目标 0<-0（随左右翻转换边），1<-2，2<-1，3<-3（随左右翻转换边）
-        int[] sourceByTarget = new int[] {0, 2, 1, 3};
+        // 目标 bottom<-left、right<-top、top<-right、left<-bottom
+        int[] sourceByTarget = new int[] {3, 2, 1, 0};
         startFullGroupAnimation(fromLayout, toLayout, sourceByTarget, before);
         playWoosh(client.player);
     }
 
     /**
      * 全列两排：左右完全镜像。整幅 2×2 左右镜像，左右区域互换且每组 9 格反转。
-     * 固定置换（与操作前 leftIsRealHotbar 无关）：
-     *   18+i <-> 17-i (i=0..8)；反转 0~8；反转 27~35。
-     * 交换颜色 top<->right，翻转 leftIsRealHotbar，选中格索引 8-oldIndex。
+     * 固定置换：18+i <-> 17-i (i=0..8)；0+i <-> 35-i (i=0..8)。
+     * 交换颜色 bottom<->left、top<->right。不翻转 leftIsRealHotbar，也不移动
+     * extendedHotbarSlot，所以选中格停留在原屏幕位置，只有物品在它下方镜像交换。
      */
     private static void performMirrorLeftRight() {
         MinecraftClient client = MinecraftClient.getInstance();
@@ -655,28 +656,23 @@ public class DoubleHotbar implements ClientModInitializer {
         for (int i = 0; i < 9; i++) {
             swapSlots(TOP_START + i, RIGHT_START + (8 - i)); // 18+i <-> 17-i
         }
-        for (int i = 0; i < 4; i++) {
-            swapSlots(BOTTOM_START + i, BOTTOM_START + (8 - i));
-        }
-        for (int i = 0; i < 4; i++) {
-            swapSlots(LEFT_START + i, LEFT_START + (8 - i));
+        for (int i = 0; i < 9; i++) {
+            swapSlots(BOTTOM_START + i, LEFT_START + (8 - i)); // 0+i <-> 35-i
         }
 
         int top = config.quadTopColor;
         int right = config.quadRightColor;
         config.quadTopColor = right;
         config.quadRightColor = top;
+        int bottom = config.quadBottomColor;
+        int left = config.quadLeftColor;
+        config.quadBottomColor = left;
+        config.quadLeftColor = bottom;
         DHModConfig.save();
 
-        leftIsRealHotbar = !leftIsRealHotbar;
-        int oldIndex = extendedHotbarSlot % 9;
-        if (oldIndex < 0) oldIndex = 0;
-        int newIndex = 8 - oldIndex;
-        extendedHotbarSlot = (leftIsRealHotbar ? 0 : 9) + newIndex;
-        client.player.getInventory().setSelectedSlot(newIndex);
-
         QuadHotbarLayout.LayoutSnapshot toLayout = captureLayout();
-        int[] sourceByTarget = new int[] {0, 2, 1, 3};
+        // 目标 bottom<-left、right<-top、top<-right、left<-bottom，且组内顺序反转
+        int[] sourceByTarget = new int[] {3, 2, 1, 0};
         startFullGroupAnimation(fromLayout, toLayout, sourceByTarget, MIRROR_SLOT_MAP, before);
         playWoosh(client.player);
     }

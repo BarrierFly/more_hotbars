@@ -127,6 +127,8 @@ public abstract class InGameHudMixin extends DrawableHelper {
 		// Selection highlight: only the bottom row is the real hotbar.
 		DrawableHelper.drawTexture(matrices,
 				hotbarXi + highlightSlot * 20 - 1, bottomYi - 1, 0, 22, 24, 22);
+		drawDiscoSelectionBorder(matrices,
+				hotbarXi + highlightSlot * 20 - 1, bottomYi - 1, 24, 22);
 
 		matrices.pop();
 
@@ -244,6 +246,8 @@ public abstract class InGameHudMixin extends DrawableHelper {
 		int realRowX = leftReal ? leftX : rightX;
 		DrawableHelper.drawTexture(matrices,
 				realRowX + highlightSlot * 20 - 1, realHotbarY - 1, 0, 22, 24, 22);
+		drawDiscoSelectionBorder(matrices,
+				realRowX + highlightSlot * 20 - 1, realHotbarY - 1, 24, 22);
 
 		matrices.pop();
 
@@ -443,6 +447,65 @@ public abstract class InGameHudMixin extends DrawableHelper {
 		fill(matrices, ix1, iy2 - 2, ix2, iy2, color);
 		fill(matrices, ix1, iy1 + 2, ix1 + 2, iy2 - 2, color);
 		fill(matrices, ix2 - 2, iy1 + 2, ix2, iy2 - 2, color);
+	}
+
+	/** 蹦迪灯效调色板：高饱和霓虹色，按节拍沿选中框追逐。 */
+	@Unique
+	private static final int[] QUAD_DISCO_COLORS = {
+			0xFF2BD6, 0x2BFFEA, 0xE7FF2B, 0xFF7A2B, 0xB72BFF, 0x2BFF5E
+	};
+
+	/**
+	 * 在选中槽位的高亮贴图上叠加一圈随节拍变色、快慢交替的霓虹边框。
+	 * 坐标与尺寸必须与当前版本的原版选中贴图完全一致（1.19.4 为 24x22）。
+	 */
+	@Unique
+	private void drawDiscoSelectionBorder(MatrixStack matrices, int x, int y, int width, int height) {
+		if (!DHModConfig.INSTANCE.quadDiscoSelection) return;
+		double seconds = (System.currentTimeMillis() % 1_000_000L) / 1000.0;
+		// 速度在约 0.5~2.5 拍/秒之间缓慢往返，形成快慢交替的节奏。
+		double phase = 1.5 * seconds + (1.0 - Math.cos(seconds * 0.8)) / 0.8;
+		int beat = (int) Math.floor(phase);
+		float pulse = (float) Math.pow(0.5 + 0.5 * Math.cos((phase - beat) * Math.PI * 2.0), 4.0);
+		int alpha = 80 + Math.round(175.0f * pulse);
+		int thickness = 2;
+		int step = 4;
+		int topSegments = (width + step - 1) / step;
+		int sideSegments = Math.max(1, (height - 2 * thickness + step - 1) / step);
+
+		// 上边：左 -> 右
+		for (int i = 0; i < topSegments; i++) {
+			int sx = x + i * step;
+			int ex = Math.min(sx + step, x + width);
+			fill(matrices, sx, y, ex, y + thickness, discoColor(beat, i, alpha));
+		}
+		// 右边：上 -> 下
+		for (int i = 0; i < sideSegments; i++) {
+			int sy = y + thickness + i * step;
+			int ey = Math.min(sy + step, y + height - thickness);
+			fill(matrices, x + width - thickness, sy, x + width, ey,
+					discoColor(beat, topSegments + i, alpha));
+		}
+		// 下边：右 -> 左
+		for (int i = 0; i < topSegments; i++) {
+			int ex = x + width - i * step;
+			int sx = Math.max(ex - step, x);
+			fill(matrices, sx, y + height - thickness, ex, y + height,
+					discoColor(beat, topSegments + sideSegments + i, alpha));
+		}
+		// 左边：下 -> 上
+		for (int i = 0; i < sideSegments; i++) {
+			int ey = y + height - thickness - i * step;
+			int sy = Math.max(ey - step, y + thickness);
+			fill(matrices, x, sy, x + thickness, ey,
+					discoColor(beat, topSegments + sideSegments + topSegments + i, alpha));
+		}
+	}
+
+	@Unique
+	private static int discoColor(int beat, int segment, int alpha) {
+		int rgb = QUAD_DISCO_COLORS[Math.floorMod(beat + segment, QUAD_DISCO_COLORS.length)];
+		return (alpha << 24) | rgb;
 	}
 
 	// ============= 双行模式（quadHotbar = false） =============

@@ -473,7 +473,8 @@ public abstract class InGameHudMixin {
 	};
 
 	/**
-	 * 在选中槽位的高亮贴图上叠加一圈逆时针转动的平滑霓虹色带，带节拍白闪与星点。
+	 * 在选中槽位的高亮贴图上叠加一圈逆时针转动的平滑霓虹色带，带移动高光、
+	 * 节拍白闪与星点。
 	 * 坐标与尺寸必须与当前版本的原版选中贴图完全一致（1.21.9 为 24x23）。
 	 */
 	@Unique
@@ -493,6 +494,8 @@ public abstract class InGameHudMixin {
 		if (flash > 0) {
 			drawDiscoFlash(context, x, y, width, height, flash);
 		}
+		// 沿内圈移动的白色高光拖尾，像灯光扫过金属边框。
+		drawDiscoGlint(context, x, y, width, height, phase, pulse);
 		// 每拍闪出几颗小星点。
 		drawDiscoSparkles(context, x, y, width, height, beat, pulse);
 	}
@@ -539,6 +542,31 @@ public abstract class InGameHudMixin {
 		context.fill(x, y + height - 2, x + width, y + height, color);
 		context.fill(x, y + 2, x + 2, y + height - 2, color);
 		context.fill(x + width - 2, y + 2, x + width, y + height - 2, color);
+	}
+
+	/** 沿内圈移动的白色高光拖尾；头部再亮一格，形成金属反光点。 */
+	@Unique
+	private void drawDiscoGlint(DrawContext context, int x, int y, int width, int height,
+								double phase, float pulse) {
+		int perimeter = 2 * (width - 2) + 2 * (height - 4);
+		int glint = (int) Math.floor(((phase * 0.7 + 0.1) % 1.0) * perimeter);
+		if (glint < 0) glint += perimeter;
+		int trail = Math.max(6, perimeter / 6);
+		float strength = 0.6f + 0.4f * pulse;
+		int[] point = new int[2];
+		for (int i = 0; i < perimeter; i++) {
+			int distance = Math.floorMod(glint - i, perimeter);
+			if (distance >= trail) continue;
+			float fade = 1.0f - (float) distance / trail;
+			int alpha = Math.round(255.0f * fade * fade * strength);
+			if (alpha <= 10) continue;
+			discoInnerPoint(point, i, x, y, width, height);
+			context.fill(point[0], point[1], point[0] + 1, point[1] + 1,
+					(alpha << 24) | 0xFFFFFF);
+		}
+		// 高光头部再亮一格，形成金属反光点。
+		discoInnerPoint(point, glint, x, y, width, height);
+		context.fill(point[0], point[1], point[0] + 2, point[1] + 2, 0xFFFFFFFF);
 	}
 
 	/** 每拍在边框内圈闪出三颗小星点。 */

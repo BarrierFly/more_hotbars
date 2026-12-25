@@ -21,7 +21,7 @@
 3. **切换动画** – 组切换、行交换、左右调换与镜像时，物品以匀速飞向目标格子并同步缩放，彩色边框随组飞向新位置；动画坐标在操作前后做快照，因此左右翻转时不会错位。时长默认 0.2 秒，飞行边框默认 70% 透明。单格交换只播放物品飞行动画，不播放边框动画；部分组交换时未参与的组保持静态可见。
 4. **保留原双重快捷栏全部功能** – 双行模式（`quadHotbar=false`）下的长按交换、双击窗口、音效等完全可用。
 5. **HUD 避让** – 状态栏、坐骑生命/跳跃条、经验条与等级、手持物品名称提示、动作栏文字会自动上移；聊天栏与字幕在会与快捷栏区域重叠时也会上移。通过 Fabric HUD API 注册的其他模组 HUD（例如 mc-100days 的日期文字）仅在与快捷栏区域、手持物品名称提示或已被避让上移的其他 HUD 冲突时才会整体上移；未发生冲突的 HUD 保持原位。
-6. **选中槽位灯效** – 在真实快捷栏选中格的高亮贴图上叠加一圈逆时针转动的霓虹色块，带节拍白闪与星点；只影响这一个槽位的边框，原版/资源包贴图仍然保留。两个四重快捷栏模式均生效，可用 `quadDiscoSelection` 关闭。
+6. **选中槽位灯效** – 在真实快捷栏选中格的高亮贴图上叠加一圈平滑流动的霓虹边框，带逆时针转动的霓虹色块、节拍白闪与星点；只影响这一个槽位的边框，原版/资源包贴图仍然保留。节奏在约 1.6–4.0 拍/秒之间变化，两个四重快捷栏模式均生效，可用 `quadDiscoSelection` 关闭。
 
 ### 全列两排模式（`quadFullColumnMode=true`，默认）
 #### 布局说明
@@ -153,7 +153,7 @@ It retains **all** original Double Hotbar features and provides two switchable d
 3. **Switch animation** – On group switches, row swaps, left/right swaps and mirrors, items fly to their target slots at constant speed while their scale changes in sync, and the coloured frames travel with their groups. Screen coordinates are snapshotted before and after the operation, so flights stay correct when the layout flips sides. The default duration is 0.2 s and moving frames are 70% transparent. Single-slot swaps only animate the two items (no frame flight); partial group swaps leave the uninvolved groups statically visible.
 4. **All original Double Hotbar features** – double-bar mode (`quadHotbar=false`), hold-to-swap, double-tap window, sound effects, etc. remain functional.
 5. **HUD avoidance** – Status bars, mount health/jump bars, experience bar and level, held item name tooltip, and action bar text are shifted upwards; chat and subtitles also move up when they would overlap the hotbar regions. HUD elements registered by other mods through Fabric's HUD API (such as the mc-100days date text) are shifted upwards as a whole only when they conflict with the hotbar regions, the held item tooltip, or another HUD element that has already been moved out of the way; unrelated HUD elements stay in place.
-6. **Selected-slot disco frame** – Overlays neon colour blocks rotating counter-clockwise around the real hotbar's selected-slot highlight, with beat flashes and sparkles; only that slot's border is affected and the vanilla/resource-pack texture underneath is preserved. Works in both quad modes and can be disabled with `quadDiscoSelection`.
+6. **Selected-slot disco frame** – Overlays a smoothly flowing neon frame with a counter-clockwise rotating neon colour-block highlight, beat flash and sparkles on the real hotbar's selected-slot highlight; only that slot's border is affected and the vanilla/resource-pack texture underneath is preserved. The tempo varies between about 1.6 and 4.0 beats per second. Works in both quad modes and can be disabled with `quadDiscoSelection`.
 
 ### Full-Column Two-Row Mode (`quadFullColumnMode=true`, default)
 #### Layout

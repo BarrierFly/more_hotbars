@@ -75,7 +75,7 @@ public class DHModConfig implements ConfigData {
     public int quadAnimationBorderTransparency = 70; // 动画中彩色边框的透明度（%），70 表示 70% 透明
 
     @ConfigEntry.Gui.Tooltip
-    public boolean quadDiscoSelection = true;       // 选中槽位边框叠加蹦迪灯效
+    public boolean quadDiscoSelection = true;       // 选中槽位边框叠加流光蹦迪灯效
 
     // ========== 四重快捷栏颜色 ==========
     // 0xRRGGBB。 -1 (或任何非法值) 表示字段丢失/损坏，会恢复为对应默认色。

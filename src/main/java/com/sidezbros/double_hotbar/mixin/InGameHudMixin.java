@@ -466,63 +466,165 @@ public abstract class InGameHudMixin {
 		context.fill(ix2 - 2, iy1 + 2, ix2, iy2 - 2, color);
 	}
 
-	/** 蹦迪灯效调色板：高饱和霓虹色，按节拍沿选中框追逐。 */
+	/** 蹦迪灯效调色板：高饱和霓虹色，按节拍沿选中框平滑流动。 */
 	@Unique
 	private static final int[] QUAD_DISCO_COLORS = {
 			0xFF2BD6, 0x2BFFEA, 0xE7FF2B, 0xFF7A2B, 0xB72BFF, 0x2BFF5E
 	};
 
 	/**
-	 * 在选中槽位的高亮贴图上叠加一圈随节拍变色、快慢交替的霓虹边框。
-	 * 坐标与尺寸必须与当前版本的原版选中贴图完全一致（1.21.9 为 24x23）。
+	 * 在选中槽位的高亮贴图上叠加一圈平滑流动的霓虹边框，带移动高光、
+	 * 节拍白闪与星点。坐标与尺寸必须与当前版本的原版选中贴图完全一致
+	 * （1.21.9 为 24x23）。
 	 */
 	@Unique
 	private void drawDiscoSelectionBorder(DrawContext context, int x, int y, int width, int height) {
 		if (!DHModConfig.INSTANCE.quadDiscoSelection) return;
-		double seconds = (System.currentTimeMillis() % 1_000_000L) / 1000.0;
-		// 速度在约 0.5~2.5 拍/秒之间缓慢往返，形成快慢交替的节奏。
-		double phase = 1.5 * seconds + (1.0 - Math.cos(seconds * 0.8)) / 0.8;
+		double seconds = System.nanoTime() / 1_000_000_000.0;
+		// 1.6~4.0 拍/秒：慢拍也保持推进力，快拍更密集。
+		double phase = 2.8 * seconds + (1.2 / 0.9) * (1.0 - Math.cos(seconds * 0.9));
 		int beat = (int) Math.floor(phase);
-		float pulse = (float) Math.pow(0.5 + 0.5 * Math.cos((phase - beat) * Math.PI * 2.0), 4.0);
-		int alpha = 80 + Math.round(175.0f * pulse);
-		int thickness = 2;
-		int step = 4;
-		int topSegments = (width + step - 1) / step;
-		int sideSegments = Math.max(1, (height - 2 * thickness + step - 1) / step);
+		float pulse = (float) Math.pow(1.0 - (phase - beat), 4.0);
+		int alpha = 200 + Math.round(55.0f * pulse);
 
+		// 平滑流动的霓虹底层，避免一格一格的色块。
+		drawDiscoFrame(context, x, y, width, height, phase, alpha);
+		// 节拍重击时整圈压上一层白光，形成明显的闪光。
+		int flash = Math.round(100.0f * pulse);
+		if (flash > 0) {
+			drawDiscoFlash(context, x, y, width, height, flash);
+		}
+		// 沿内圈移动的高光拖尾，像灯光扫过金属边框。
+		drawDiscoGlint(context, x, y, width, height, phase, pulse);
+		// 每拍闪出几颗小星点。
+		drawDiscoSparkles(context, x, y, width, height, beat, pulse);
+	}
+
+	/** 2px 厚的平滑霓虹边框，颜色沿周长连续插值。 */
+	@Unique
+	private void drawDiscoFrame(DrawContext context, int x, int y, int width, int height,
+								double phase, int alpha) {
+		int perimeter = 2 * (width + height) - 4;
+		double colorOffset = phase * 0.25;
+		int step = 2;
 		// 上边：左 -> 右
-		for (int i = 0; i < topSegments; i++) {
-			int sx = x + i * step;
-			int ex = Math.min(sx + step, x + width);
-			context.fill(sx, y, ex, y + thickness, discoColor(beat, i, alpha));
+		for (int i = 0; i < width; i += step) {
+			int end = Math.min(i + step, width);
+			context.fill(x + i, y, x + end, y + 2,
+					discoColor(colorOffset + i * QUAD_DISCO_COLORS.length / perimeter, alpha));
 		}
 		// 右边：上 -> 下
-		for (int i = 0; i < sideSegments; i++) {
-			int sy = y + thickness + i * step;
-			int ey = Math.min(sy + step, y + height - thickness);
-			context.fill(x + width - thickness, sy, x + width, ey,
-					discoColor(beat, topSegments + i, alpha));
+		for (int i = 0; i < height - 4; i += step) {
+			int end = Math.min(i + step, height - 4);
+			context.fill(x + width - 2, y + 2 + i, x + width, y + 2 + end,
+					discoColor(colorOffset + (width + i) * QUAD_DISCO_COLORS.length / perimeter, alpha));
 		}
 		// 下边：右 -> 左
-		for (int i = 0; i < topSegments; i++) {
-			int ex = x + width - i * step;
-			int sx = Math.max(ex - step, x);
-			context.fill(sx, y + height - thickness, ex, y + height,
-					discoColor(beat, topSegments + sideSegments + i, alpha));
+		for (int i = 0; i < width; i += step) {
+			int start = Math.max(width - i - step, 0);
+			context.fill(x + start, y + height - 2, x + width - i, y + height,
+					discoColor(colorOffset + (width + height - 4 + i) * QUAD_DISCO_COLORS.length / perimeter, alpha));
 		}
 		// 左边：下 -> 上
-		for (int i = 0; i < sideSegments; i++) {
-			int ey = y + height - thickness - i * step;
-			int sy = Math.max(ey - step, y + thickness);
-			context.fill(x, sy, x + thickness, ey,
-					discoColor(beat, topSegments + sideSegments + topSegments + i, alpha));
+		for (int i = 0; i < height - 4; i += step) {
+			int start = Math.max(height - 4 - i - step, 0);
+			context.fill(x, y + 2 + start, x + 2, y + 2 + height - 4 - i,
+					discoColor(colorOffset + (2 * width + height - 4 + i) * QUAD_DISCO_COLORS.length / perimeter, alpha));
 		}
 	}
 
+	/** 节拍瞬间的白色闪光，只覆盖 2px 边框。 */
 	@Unique
-	private static int discoColor(int beat, int segment, int alpha) {
-		int rgb = QUAD_DISCO_COLORS[Math.floorMod(beat + segment, QUAD_DISCO_COLORS.length)];
-		return (alpha << 24) | rgb;
+	private void drawDiscoFlash(DrawContext context, int x, int y, int width, int height, int alpha) {
+		int color = (alpha << 24) | 0xFFFFFF;
+		context.fill(x, y, x + width, y + 2, color);
+		context.fill(x, y + height - 2, x + width, y + height, color);
+		context.fill(x, y + 2, x + 2, y + height - 2, color);
+		context.fill(x + width - 2, y + 2, x + width, y + height - 2, color);
+	}
+
+	/** 沿内圈移动的白色高光拖尾。 */
+	@Unique
+	private void drawDiscoGlint(DrawContext context, int x, int y, int width, int height,
+								double phase, float pulse) {
+		int perimeter = 2 * (width - 2) + 2 * (height - 4);
+		int glint = (int) Math.floor(((phase * 0.7 + 0.1) % 1.0) * perimeter);
+		if (glint < 0) glint += perimeter;
+		int trail = Math.max(6, perimeter / 6);
+		float strength = 0.6f + 0.4f * pulse;
+		int[] point = new int[2];
+		for (int i = 0; i < perimeter; i++) {
+			int distance = Math.floorMod(glint - i, perimeter);
+			if (distance >= trail) continue;
+			float fade = 1.0f - (float) distance / trail;
+			int alpha = Math.round(255.0f * fade * fade * strength);
+			if (alpha <= 10) continue;
+			discoInnerPoint(point, i, x, y, width, height);
+			context.fill(point[0], point[1], point[0] + 1, point[1] + 1,
+					(alpha << 24) | 0xFFFFFF);
+		}
+		// 高光头部再亮一格，形成金属反光点。
+		discoInnerPoint(point, glint, x, y, width, height);
+		context.fill(point[0], point[1], point[0] + 2, point[1] + 2, 0xFFFFFFFF);
+	}
+
+	/** 每拍在边框内圈闪出三颗小星点。 */
+	@Unique
+	private void drawDiscoSparkles(DrawContext context, int x, int y, int width, int height,
+								   int beat, float pulse) {
+		int perimeter = 2 * (width - 2) + 2 * (height - 4);
+		int alpha = Math.round(255.0f * pulse);
+		if (alpha <= 20) return;
+		int[] point = new int[2];
+		for (int i = 0; i < 3; i++) {
+			discoInnerPoint(point, Math.floorMod(beat * 37 + i * 29, perimeter),
+					x, y, width, height);
+			int px = point[0];
+			int py = point[1];
+			context.fill(px, py, px + 1, py + 1, (alpha << 24) | 0xFFFFFF);
+			int glow = Math.round(alpha * 0.55f);
+			context.fill(px - 1, py, px + 2, py + 1, (glow << 24) | 0xFFFFFF);
+			context.fill(px, py - 1, px + 1, py + 2, (glow << 24) | 0xFFFFFF);
+		}
+	}
+
+	/** 把内圈周长上的序号换算成屏幕坐标。 */
+	@Unique
+	private static void discoInnerPoint(int[] out, int index, int x, int y, int width, int height) {
+		int topLength = width - 2;
+		int sideLength = height - 4;
+		if (index < topLength) {
+			out[0] = x + 1 + index;
+			out[1] = y + 1;
+		} else if ((index -= topLength) < sideLength) {
+			out[0] = x + width - 2;
+			out[1] = y + 2 + index;
+		} else if ((index -= sideLength) < topLength) {
+			out[0] = x + width - 2 - index;
+			out[1] = y + height - 2;
+		} else {
+			index -= topLength;
+			out[0] = x + 1;
+			out[1] = y + height - 3 - index;
+		}
+	}
+
+	/** 在霓虹调色板中按连续位置取色。 */
+	@Unique
+	private static int discoColor(double position, int alpha) {
+		double wrapped = position % QUAD_DISCO_COLORS.length;
+		if (wrapped < 0) wrapped += QUAD_DISCO_COLORS.length;
+		int index = (int) wrapped;
+		float fraction = (float) (wrapped - index);
+		int from = QUAD_DISCO_COLORS[index];
+		int to = QUAD_DISCO_COLORS[(index + 1) % QUAD_DISCO_COLORS.length];
+		int red = Math.round(((from >> 16) & 0xFF)
+				+ (((to >> 16) & 0xFF) - ((from >> 16) & 0xFF)) * fraction);
+		int green = Math.round(((from >> 8) & 0xFF)
+				+ (((to >> 8) & 0xFF) - ((from >> 8) & 0xFF)) * fraction);
+		int blue = Math.round((from & 0xFF)
+				+ ((to & 0xFF) - (from & 0xFF)) * fraction);
+		return (alpha << 24) | (red << 16) | (green << 8) | blue;
 	}
 
     // ============= 快捷栏上方 HUD 位置调整与冲突检测 =============

@@ -146,6 +146,8 @@ public abstract class InGameHudMixin {
 		// 高亮只画在下方真实快捷栏
 		context.drawGuiTexture(RenderPipelines.GUI_TEXTURED, HOTBAR_SELECTION_TEXTURE,
 				hotbarXi + highlightSlot * 20 - 1, bottomYi - 1, 24, 23);
+		drawDiscoSelectionBorder(context,
+				hotbarXi + highlightSlot * 20 - 1, bottomYi - 1, 24, 23);
 
 		// ---- 物品 ----
 		int seed = 1;
@@ -260,6 +262,9 @@ public abstract class InGameHudMixin {
 		// ---- 选中高亮：只画在真实快捷栏所在行（区域 0） ----
 		QuadHotbarLayout.Rect realRow = regions[QuadHotbarAnimation.REGION_BOTTOM];
 		context.drawGuiTexture(RenderPipelines.GUI_TEXTURED, HOTBAR_SELECTION_TEXTURE,
+				Math.round(realRow.x1) + highlightSlot * QuadHotbarLayout.SLOT_PITCH - 1,
+				Math.round(realRow.y1) - 1, 24, 23);
+		drawDiscoSelectionBorder(context,
 				Math.round(realRow.x1) + highlightSlot * QuadHotbarLayout.SLOT_PITCH - 1,
 				Math.round(realRow.y1) - 1, 24, 23);
 
@@ -459,6 +464,65 @@ public abstract class InGameHudMixin {
 		context.fill(ix1, iy2 - 2, ix2, iy2, color);
 		context.fill(ix1, iy1 + 2, ix1 + 2, iy2 - 2, color);
 		context.fill(ix2 - 2, iy1 + 2, ix2, iy2 - 2, color);
+	}
+
+	/** 蹦迪灯效调色板：高饱和霓虹色，按节拍沿选中框追逐。 */
+	@Unique
+	private static final int[] QUAD_DISCO_COLORS = {
+			0xFF2BD6, 0x2BFFEA, 0xE7FF2B, 0xFF7A2B, 0xB72BFF, 0x2BFF5E
+	};
+
+	/**
+	 * 在选中槽位的高亮贴图上叠加一圈随节拍变色、快慢交替的霓虹边框。
+	 * 坐标与尺寸必须与当前版本的原版选中贴图完全一致（1.21.9 为 24x23）。
+	 */
+	@Unique
+	private void drawDiscoSelectionBorder(DrawContext context, int x, int y, int width, int height) {
+		if (!DHModConfig.INSTANCE.quadDiscoSelection) return;
+		double seconds = (System.currentTimeMillis() % 1_000_000L) / 1000.0;
+		// 速度在约 0.5~2.5 拍/秒之间缓慢往返，形成快慢交替的节奏。
+		double phase = 1.5 * seconds + (1.0 - Math.cos(seconds * 0.8)) / 0.8;
+		int beat = (int) Math.floor(phase);
+		float pulse = (float) Math.pow(0.5 + 0.5 * Math.cos((phase - beat) * Math.PI * 2.0), 4.0);
+		int alpha = 80 + Math.round(175.0f * pulse);
+		int thickness = 2;
+		int step = 4;
+		int topSegments = (width + step - 1) / step;
+		int sideSegments = Math.max(1, (height - 2 * thickness + step - 1) / step);
+
+		// 上边：左 -> 右
+		for (int i = 0; i < topSegments; i++) {
+			int sx = x + i * step;
+			int ex = Math.min(sx + step, x + width);
+			context.fill(sx, y, ex, y + thickness, discoColor(beat, i, alpha));
+		}
+		// 右边：上 -> 下
+		for (int i = 0; i < sideSegments; i++) {
+			int sy = y + thickness + i * step;
+			int ey = Math.min(sy + step, y + height - thickness);
+			context.fill(x + width - thickness, sy, x + width, ey,
+					discoColor(beat, topSegments + i, alpha));
+		}
+		// 下边：右 -> 左
+		for (int i = 0; i < topSegments; i++) {
+			int ex = x + width - i * step;
+			int sx = Math.max(ex - step, x);
+			context.fill(sx, y + height - thickness, ex, y + height,
+					discoColor(beat, topSegments + sideSegments + i, alpha));
+		}
+		// 左边：下 -> 上
+		for (int i = 0; i < sideSegments; i++) {
+			int ey = y + height - thickness - i * step;
+			int sy = Math.max(ey - step, y + thickness);
+			context.fill(x, sy, x + thickness, ey,
+					discoColor(beat, topSegments + sideSegments + topSegments + i, alpha));
+		}
+	}
+
+	@Unique
+	private static int discoColor(int beat, int segment, int alpha) {
+		int rgb = QUAD_DISCO_COLORS[Math.floorMod(beat + segment, QUAD_DISCO_COLORS.length)];
+		return (alpha << 24) | rgb;
 	}
 
     // ============= 快捷栏上方 HUD 位置调整与冲突检测 =============

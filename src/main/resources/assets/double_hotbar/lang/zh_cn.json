@@ -30,7 +30,7 @@
   "text.autoconfig.double_hotbar.option.quadAnimationBorderTransparency": "动画边框透明度 (%)",
   "text.autoconfig.double_hotbar.option.quadAnimationBorderTransparency.@Tooltip": "彩色边框在飞行过程中的透明度，70 表示 70% 透明",
   "text.autoconfig.double_hotbar.option.quadDiscoSelection": "选中槽位边框灯效",
-  "text.autoconfig.double_hotbar.option.quadDiscoSelection.@Tooltip": "在选中槽位的高亮贴图上叠加缓慢流动的虹彩底框与逆时针转动的半透明霓虹色带，并带节拍白闪的蹦迪边框；两个四重快捷栏模式均生效",
+  "text.autoconfig.double_hotbar.option.quadDiscoSelection.@Tooltip": "在选中槽位的高亮贴图上叠加静态观感与原光泽灯效一致、并逆时针旋转的虹彩霓虹色带，带节拍白闪；两个四重快捷栏模式均生效",
   "text.autoconfig.double_hotbar.title": "四重快捷栏设置",
   "text.autoconfig.double_hotbar.option.debugMode": "调试模式"
 }

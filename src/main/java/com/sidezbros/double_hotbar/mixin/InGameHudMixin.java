@@ -472,14 +472,11 @@ public abstract class InGameHudMixin {
 			0xFF2BD6, 0x2BFFEA, 0xE7FF2B, 0xFF7A2B, 0xB72BFF, 0x2BFF5E
 	};
 
-	/** 逆时针色带叠加在虹彩底框上时的透明度：低于底框，让光泽透出来。 */
-	@Unique
-	private static final int QUAD_DISCO_BAND_ALPHA = 140;
-
 	/**
-	 * 在选中槽位的高亮贴图上叠加一圈缓慢流动的虹彩底框，再叠一层逆时针转动的
-	 * 半透明霓虹色带，带节拍白闪与星点。
-	 * 坐标与尺寸必须与当前版本的原版选中贴图完全一致（1.21.9 为 24x23）。
+	 * 在选中槽位的高亮贴图上叠加一圈虹彩霓虹色带，带节拍白闪与星点。
+	 * 静态下的色带与 e96c6e4 完全一致，只在 colorOffset 上额外叠加逆时针旋转；
+	 * 白点高光已移除。坐标与尺寸必须与当前版本的原版选中贴图完全一致
+	 * （1.21.9 为 24x23）。
 	 */
 	@Unique
 	private void drawDiscoSelectionBorder(DrawContext context, int x, int y, int width, int height) {
@@ -491,11 +488,9 @@ public abstract class InGameHudMixin {
 		float pulse = (float) Math.pow(1.0 - (phase - beat), 4.0);
 		int alpha = 200 + Math.round(55.0f * pulse);
 
-		// 缓慢流动的虹彩底框：保留选中槽位原有的光泽质感。
-		drawDiscoFrame(context, x, y, width, height, phase * 0.25, alpha);
-		// 逆时针转动的半透明霓虹色带：叠在底框上，让虹彩光泽透出来。
-		drawDiscoFrame(context, x, y, width, height,
-				phase * 0.7 * QUAD_DISCO_COLORS.length, QUAD_DISCO_BAND_ALPHA);
+		// e96c6e4 的静态色带底子，额外叠加 0.7 圈/拍的逆时针旋转。
+		double colorOffset = phase * 0.25 + phase * 0.7 * QUAD_DISCO_COLORS.length;
+		drawDiscoFrame(context, x, y, width, height, colorOffset, alpha);
 		// 节拍重击时整圈压上一层白光，形成明显的闪光。
 		int flash = Math.round(100.0f * pulse);
 		if (flash > 0) {

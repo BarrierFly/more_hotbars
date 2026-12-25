@@ -466,15 +466,16 @@ public abstract class InGameHudMixin {
 		context.fill(ix2 - 2, iy1 + 2, ix2, iy2 - 2, color);
 	}
 
-	/** 蹦迪灯效调色板：高饱和霓虹色，色块沿选中框逆时针转动。 */
+	/** 蹦迪灯效调色板：高饱和霓虹色，按节拍沿选中框平滑流动。 */
 	@Unique
 	private static final int[] QUAD_DISCO_COLORS = {
 			0xFF2BD6, 0x2BFFEA, 0xE7FF2B, 0xFF7A2B, 0xB72BFF, 0x2BFF5E
 	};
 
 	/**
-	 * 在选中槽位的高亮贴图上叠加一圈逆时针转动的霓虹色块，并带节拍白闪与星点。
-	 * 坐标与尺寸必须与当前版本的原版选中贴图完全一致（1.21.9 为 24x23）。
+	 * 在选中槽位的高亮贴图上叠加一圈平滑流动的霓虹边框，带逆时针转动的
+	 * 霓虹色块、节拍白闪与星点。坐标与尺寸必须与当前版本的原版选中贴图
+	 * 完全一致（1.21.9 为 24x23）。
 	 */
 	@Unique
 	private void drawDiscoSelectionBorder(DrawContext context, int x, int y, int width, int height) {
@@ -486,44 +487,49 @@ public abstract class InGameHudMixin {
 		float pulse = (float) Math.pow(1.0 - (phase - beat), 4.0);
 		int alpha = 200 + Math.round(55.0f * pulse);
 
-		// 逆时针转动的霓虹色块，转速与原白点高光一致（0.7 圈/拍）。
-		int perimeter = 2 * width + 2 * (height - 4);
-		drawDiscoBlocks(context, x, y, width, height, phase * 0.7 * perimeter, alpha);
+		// 平滑流动的霓虹底层，避免一格一格的色块。
+		drawDiscoFrame(context, x, y, width, height, phase, alpha);
 		// 节拍重击时整圈压上一层白光，形成明显的闪光。
 		int flash = Math.round(100.0f * pulse);
 		if (flash > 0) {
 			drawDiscoFlash(context, x, y, width, height, flash);
 		}
+		// 沿边框逆时针移动的霓虹色块带。
+		drawDiscoBlocks(context, x, y, width, height, phase);
 		// 每拍闪出几颗小星点。
 		drawDiscoSparkles(context, x, y, width, height, beat, pulse);
 	}
 
-	/** 2px 厚的霓虹色块边框；rotation 增大时色块沿周长逆时针移动。 */
+	/** 2px 厚的平滑霓虹边框，颜色沿周长连续插值。 */
 	@Unique
-	private void drawDiscoBlocks(DrawContext context, int x, int y, int width, int height,
-								 double rotation, int alpha) {
-		int thickness = 2;
-		int sideLength = height - 2 * thickness;
-		int blockSize = 4;
+	private void drawDiscoFrame(DrawContext context, int x, int y, int width, int height,
+								double phase, int alpha) {
+		int perimeter = 2 * (width + height) - 4;
+		double colorOffset = phase * 0.25;
+		int step = 2;
 		// 上边：左 -> 右
-		for (int i = 0; i < width; i++) {
-			context.fill(x + i, y, x + i + 1, y + thickness,
-					discoBlockColor(i, rotation, blockSize, alpha));
+		for (int i = 0; i < width; i += step) {
+			int end = Math.min(i + step, width);
+			context.fill(x + i, y, x + end, y + 2,
+					discoColor(colorOffset + i * QUAD_DISCO_COLORS.length / perimeter, alpha));
 		}
 		// 右边：上 -> 下
-		for (int i = 0; i < sideLength; i++) {
-			context.fill(x + width - thickness, y + thickness + i, x + width, y + thickness + i + 1,
-					discoBlockColor(width + i, rotation, blockSize, alpha));
+		for (int i = 0; i < height - 4; i += step) {
+			int end = Math.min(i + step, height - 4);
+			context.fill(x + width - 2, y + 2 + i, x + width, y + 2 + end,
+					discoColor(colorOffset + (width + i) * QUAD_DISCO_COLORS.length / perimeter, alpha));
 		}
 		// 下边：右 -> 左
-		for (int i = 0; i < width; i++) {
-			context.fill(x + width - 1 - i, y + height - thickness, x + width - i, y + height,
-					discoBlockColor(width + sideLength + i, rotation, blockSize, alpha));
+		for (int i = 0; i < width; i += step) {
+			int start = Math.max(width - i - step, 0);
+			context.fill(x + start, y + height - 2, x + width - i, y + height,
+					discoColor(colorOffset + (width + height - 4 + i) * QUAD_DISCO_COLORS.length / perimeter, alpha));
 		}
 		// 左边：下 -> 上
-		for (int i = 0; i < sideLength; i++) {
-			context.fill(x, y + height - thickness - 1 - i, x + thickness, y + height - thickness - i,
-					discoBlockColor(2 * width + sideLength + i, rotation, blockSize, alpha));
+		for (int i = 0; i < height - 4; i += step) {
+			int start = Math.max(height - 4 - i - step, 0);
+			context.fill(x, y + 2 + start, x + 2, y + 2 + height - 4 - i,
+					discoColor(colorOffset + (2 * width + height - 4 + i) * QUAD_DISCO_COLORS.length / perimeter, alpha));
 		}
 	}
 
@@ -535,6 +541,53 @@ public abstract class InGameHudMixin {
 		context.fill(x, y + height - 2, x + width, y + height, color);
 		context.fill(x, y + 2, x + 2, y + height - 2, color);
 		context.fill(x + width - 2, y + 2, x + width, y + height - 2, color);
+	}
+
+	/** 沿边框逆时针移动的霓虹色块带，转速与原白点高光一致（0.7 圈/拍）。 */
+	@Unique
+	private void drawDiscoBlocks(DrawContext context, int x, int y, int width, int height,
+								 double phase) {
+		int perimeter = 2 * width + 2 * (height - 4);
+		int bandLength = 24;
+		int blockSize = 4;
+		int head = Math.floorMod((int) Math.floor(0.1 * perimeter - phase * 0.7 * perimeter), perimeter);
+		int[] rect = new int[4];
+		for (int i = 0; i < bandLength; i++) {
+			int position = Math.floorMod(head + i, perimeter);
+			int rgb = QUAD_DISCO_COLORS[Math.floorMod(position / blockSize, QUAD_DISCO_COLORS.length)];
+			discoBorderRect(rect, position, x, y, width, height);
+			context.fill(rect[0], rect[1], rect[2], rect[3], 0xFF000000 | rgb);
+		}
+	}
+
+	/** 把外圈周长上的序号换算成 2px 边框上的填充矩形。 */
+	@Unique
+	private static void discoBorderRect(int[] out, int index, int x, int y, int width, int height) {
+		int thickness = 2;
+		int topLength = width;
+		int sideLength = height - 2 * thickness;
+		if (index < topLength) {
+			out[0] = x + index;
+			out[1] = y;
+			out[2] = x + index + 1;
+			out[3] = y + thickness;
+		} else if ((index -= topLength) < sideLength) {
+			out[0] = x + width - thickness;
+			out[1] = y + thickness + index;
+			out[2] = x + width;
+			out[3] = y + thickness + index + 1;
+		} else if ((index -= sideLength) < topLength) {
+			out[0] = x + width - 1 - index;
+			out[1] = y + height - thickness;
+			out[2] = x + width - index;
+			out[3] = y + height;
+		} else {
+			index -= topLength;
+			out[0] = x;
+			out[1] = y + height - thickness - 1 - index;
+			out[2] = x + thickness;
+			out[3] = y + height - thickness - index;
+		}
 	}
 
 	/** 每拍在边框内圈闪出三颗小星点。 */
@@ -578,12 +631,22 @@ public abstract class InGameHudMixin {
 		}
 	}
 
-	/** 按周长位置取色块颜色；位置序号顺时针递增，rotation 递增使图案逆时针移动。 */
+	/** 在霓虹调色板中按连续位置取色。 */
 	@Unique
-	private static int discoBlockColor(int position, double rotation, int blockSize, int alpha) {
-		int block = Math.floorDiv((int) Math.floor(position + rotation), blockSize);
-		int rgb = QUAD_DISCO_COLORS[Math.floorMod(block, QUAD_DISCO_COLORS.length)];
-		return (alpha << 24) | rgb;
+	private static int discoColor(double position, int alpha) {
+		double wrapped = position % QUAD_DISCO_COLORS.length;
+		if (wrapped < 0) wrapped += QUAD_DISCO_COLORS.length;
+		int index = (int) wrapped;
+		float fraction = (float) (wrapped - index);
+		int from = QUAD_DISCO_COLORS[index];
+		int to = QUAD_DISCO_COLORS[(index + 1) % QUAD_DISCO_COLORS.length];
+		int red = Math.round(((from >> 16) & 0xFF)
+				+ (((to >> 16) & 0xFF) - ((from >> 16) & 0xFF)) * fraction);
+		int green = Math.round(((from >> 8) & 0xFF)
+				+ (((to >> 8) & 0xFF) - ((from >> 8) & 0xFF)) * fraction);
+		int blue = Math.round((from & 0xFF)
+				+ ((to & 0xFF) - (from & 0xFF)) * fraction);
+		return (alpha << 24) | (red << 16) | (green << 8) | blue;
 	}
 
     // ============= 快捷栏上方 HUD 位置调整与冲突检测 =============

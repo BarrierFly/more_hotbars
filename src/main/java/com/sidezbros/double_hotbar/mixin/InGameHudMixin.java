@@ -473,7 +473,7 @@ public abstract class InGameHudMixin {
 	};
 
 	/**
-	 * 在选中槽位的高亮贴图上叠加一圈逆时针转动的霓虹色块，亮度随节拍起伏。
+	 * 在选中槽位的高亮贴图上叠加一圈逆时针转动的霓虹色块，并带节拍白闪与星点。
 	 * 坐标与尺寸必须与当前版本的原版选中贴图完全一致（1.21.9 为 24x23）。
 	 */
 	@Unique
@@ -484,13 +484,21 @@ public abstract class InGameHudMixin {
 		double phase = 2.8 * seconds + (1.2 / 0.9) * (1.0 - Math.cos(seconds * 0.9));
 		int beat = (int) Math.floor(phase);
 		float pulse = (float) Math.pow(1.0 - (phase - beat), 4.0);
-		int alpha = 165 + Math.round(90.0f * pulse);
-		// 每拍推进 8px（两个色块），色块整体逆时针滑动。
-		double rotation = phase * 8.0;
-		drawDiscoBlocks(context, x, y, width, height, rotation, alpha);
+		int alpha = 200 + Math.round(55.0f * pulse);
+
+		// 逆时针转动的霓虹色块，转速与原白点高光一致（0.7 圈/拍）。
+		int perimeter = 2 * width + 2 * (height - 4);
+		drawDiscoBlocks(context, x, y, width, height, phase * 0.7 * perimeter, alpha);
+		// 节拍重击时整圈压上一层白光，形成明显的闪光。
+		int flash = Math.round(100.0f * pulse);
+		if (flash > 0) {
+			drawDiscoFlash(context, x, y, width, height, flash);
+		}
+		// 每拍闪出几颗小星点。
+		drawDiscoSparkles(context, x, y, width, height, beat, pulse);
 	}
 
-	/** 2px 厚的霓虹色块边框；rotation 越大色块越沿周长逆时针移动。 */
+	/** 2px 厚的霓虹色块边框；rotation 增大时色块沿周长逆时针移动。 */
 	@Unique
 	private void drawDiscoBlocks(DrawContext context, int x, int y, int width, int height,
 								 double rotation, int alpha) {
@@ -516,6 +524,57 @@ public abstract class InGameHudMixin {
 		for (int i = 0; i < sideLength; i++) {
 			context.fill(x, y + height - thickness - 1 - i, x + thickness, y + height - thickness - i,
 					discoBlockColor(2 * width + sideLength + i, rotation, blockSize, alpha));
+		}
+	}
+
+	/** 节拍瞬间的白色闪光，只覆盖 2px 边框。 */
+	@Unique
+	private void drawDiscoFlash(DrawContext context, int x, int y, int width, int height, int alpha) {
+		int color = (alpha << 24) | 0xFFFFFF;
+		context.fill(x, y, x + width, y + 2, color);
+		context.fill(x, y + height - 2, x + width, y + height, color);
+		context.fill(x, y + 2, x + 2, y + height - 2, color);
+		context.fill(x + width - 2, y + 2, x + width, y + height - 2, color);
+	}
+
+	/** 每拍在边框内圈闪出三颗小星点。 */
+	@Unique
+	private void drawDiscoSparkles(DrawContext context, int x, int y, int width, int height,
+								   int beat, float pulse) {
+		int perimeter = 2 * (width - 2) + 2 * (height - 4);
+		int alpha = Math.round(255.0f * pulse);
+		if (alpha <= 20) return;
+		int[] point = new int[2];
+		for (int i = 0; i < 3; i++) {
+			discoInnerPoint(point, Math.floorMod(beat * 37 + i * 29, perimeter),
+					x, y, width, height);
+			int px = point[0];
+			int py = point[1];
+			context.fill(px, py, px + 1, py + 1, (alpha << 24) | 0xFFFFFF);
+			int glow = Math.round(alpha * 0.55f);
+			context.fill(px - 1, py, px + 2, py + 1, (glow << 24) | 0xFFFFFF);
+			context.fill(px, py - 1, px + 1, py + 2, (glow << 24) | 0xFFFFFF);
+		}
+	}
+
+	/** 把内圈周长上的序号换算成屏幕坐标。 */
+	@Unique
+	private static void discoInnerPoint(int[] out, int index, int x, int y, int width, int height) {
+		int topLength = width - 2;
+		int sideLength = height - 4;
+		if (index < topLength) {
+			out[0] = x + 1 + index;
+			out[1] = y + 1;
+		} else if ((index -= topLength) < sideLength) {
+			out[0] = x + width - 2;
+			out[1] = y + 2 + index;
+		} else if ((index -= sideLength) < topLength) {
+			out[0] = x + width - 2 - index;
+			out[1] = y + height - 2;
+		} else {
+			index -= topLength;
+			out[0] = x + 1;
+			out[1] = y + height - 3 - index;
 		}
 	}
 

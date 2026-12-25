@@ -473,9 +473,8 @@ public abstract class InGameHudMixin {
 	};
 
 	/**
-	 * 在选中槽位的高亮贴图上叠加一圈平滑流动的霓虹边框，带逆时针转动的
-	 * 霓虹色块、节拍白闪与星点。坐标与尺寸必须与当前版本的原版选中贴图
-	 * 完全一致（1.21.9 为 24x23）。
+	 * 在选中槽位的高亮贴图上叠加一圈逆时针转动的平滑霓虹色带，带节拍白闪与星点。
+	 * 坐标与尺寸必须与当前版本的原版选中贴图完全一致（1.21.9 为 24x23）。
 	 */
 	@Unique
 	private void drawDiscoSelectionBorder(DrawContext context, int x, int y, int width, int height) {
@@ -487,25 +486,24 @@ public abstract class InGameHudMixin {
 		float pulse = (float) Math.pow(1.0 - (phase - beat), 4.0);
 		int alpha = 200 + Math.round(55.0f * pulse);
 
-		// 平滑流动的霓虹底层，避免一格一格的色块。
+		// 平滑霓虹色带整圈逆时针转动，转速与原白点高光一致（0.7 圈/拍）。
 		drawDiscoFrame(context, x, y, width, height, phase, alpha);
 		// 节拍重击时整圈压上一层白光，形成明显的闪光。
 		int flash = Math.round(100.0f * pulse);
 		if (flash > 0) {
 			drawDiscoFlash(context, x, y, width, height, flash);
 		}
-		// 沿边框逆时针移动的霓虹色块带。
-		drawDiscoBlocks(context, x, y, width, height, phase);
 		// 每拍闪出几颗小星点。
 		drawDiscoSparkles(context, x, y, width, height, beat, pulse);
 	}
 
-	/** 2px 厚的平滑霓虹边框，颜色沿周长连续插值。 */
+	/** 2px 厚的平滑霓虹边框，颜色沿周长连续插值；整圈色带随节拍逆时针转动。 */
 	@Unique
 	private void drawDiscoFrame(DrawContext context, int x, int y, int width, int height,
 								double phase, int alpha) {
 		int perimeter = 2 * (width + height) - 4;
-		double colorOffset = phase * 0.25;
+		// 0.7 圈/拍：与原白点高光同速；颜色序号递增使色带逆时针转动。
+		double colorOffset = phase * 0.7 * QUAD_DISCO_COLORS.length;
 		int step = 2;
 		// 上边：左 -> 右
 		for (int i = 0; i < width; i += step) {
@@ -541,53 +539,6 @@ public abstract class InGameHudMixin {
 		context.fill(x, y + height - 2, x + width, y + height, color);
 		context.fill(x, y + 2, x + 2, y + height - 2, color);
 		context.fill(x + width - 2, y + 2, x + width, y + height - 2, color);
-	}
-
-	/** 沿边框逆时针移动的霓虹色块带，转速与原白点高光一致（0.7 圈/拍）。 */
-	@Unique
-	private void drawDiscoBlocks(DrawContext context, int x, int y, int width, int height,
-								 double phase) {
-		int perimeter = 2 * width + 2 * (height - 4);
-		int bandLength = 24;
-		int blockSize = 4;
-		int head = Math.floorMod((int) Math.floor(0.1 * perimeter - phase * 0.7 * perimeter), perimeter);
-		int[] rect = new int[4];
-		for (int i = 0; i < bandLength; i++) {
-			int position = Math.floorMod(head + i, perimeter);
-			int rgb = QUAD_DISCO_COLORS[Math.floorMod(position / blockSize, QUAD_DISCO_COLORS.length)];
-			discoBorderRect(rect, position, x, y, width, height);
-			context.fill(rect[0], rect[1], rect[2], rect[3], 0xFF000000 | rgb);
-		}
-	}
-
-	/** 把外圈周长上的序号换算成 2px 边框上的填充矩形。 */
-	@Unique
-	private static void discoBorderRect(int[] out, int index, int x, int y, int width, int height) {
-		int thickness = 2;
-		int topLength = width;
-		int sideLength = height - 2 * thickness;
-		if (index < topLength) {
-			out[0] = x + index;
-			out[1] = y;
-			out[2] = x + index + 1;
-			out[3] = y + thickness;
-		} else if ((index -= topLength) < sideLength) {
-			out[0] = x + width - thickness;
-			out[1] = y + thickness + index;
-			out[2] = x + width;
-			out[3] = y + thickness + index + 1;
-		} else if ((index -= sideLength) < topLength) {
-			out[0] = x + width - 1 - index;
-			out[1] = y + height - thickness;
-			out[2] = x + width - index;
-			out[3] = y + height;
-		} else {
-			index -= topLength;
-			out[0] = x;
-			out[1] = y + height - thickness - 1 - index;
-			out[2] = x + thickness;
-			out[3] = y + height - thickness - index;
-		}
 	}
 
 	/** 每拍在边框内圈闪出三颗小星点。 */

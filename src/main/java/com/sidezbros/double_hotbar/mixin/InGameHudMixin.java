@@ -457,8 +457,8 @@ public abstract class InGameHudMixin extends DrawableHelper {
 
 	/**
 	 * 在选中槽位的高亮贴图上叠加一圈虹彩霓虹色带，带节拍白闪与星点。
-	 * 静态下的色带与 d83a731 完全一致，只在 colorOffset 上额外叠加逆时针旋转；
-	 * 白点高光已移除。坐标与尺寸必须与当前版本的原版选中贴图完全一致
+	 * 色带按 1 GUI 像素采样并沿周长连续插值，整体逆时针流动；
+	 * 移动白色高光及拖尾保持移除。坐标与尺寸必须与当前版本的原版选中贴图完全一致
 	 * （1.19.4 为 24x22）。
 	 */
 	@Unique
@@ -471,7 +471,7 @@ public abstract class InGameHudMixin extends DrawableHelper {
 		float pulse = (float) Math.pow(1.0 - (phase - beat), 4.0);
 		int alpha = 200 + Math.round(55.0f * pulse);
 
-		// d83a731 的静态色带底子，额外叠加 0.7 圈/拍的逆时针旋转。
+		// 保留原来的色相推进量，并额外叠加 0.7 圈/拍的逆时针旋转。
 		double colorOffset = phase * 0.25 + phase * 0.7 * QUAD_DISCO_COLORS.length;
 		drawDiscoFrame(matrices, x, y, width, height, colorOffset, alpha);
 		// 节拍重击时整圈压上一层白光，形成明显的闪光。
@@ -487,31 +487,35 @@ public abstract class InGameHudMixin extends DrawableHelper {
 	@Unique
 	private void drawDiscoFrame(MatrixStack matrices, int x, int y, int width, int height,
 								double colorOffset, int alpha) {
-		int perimeter = 2 * (width + height) - 4;
-		int step = 2;
+		if (width < 4 || height < 4) return;
+		// 四边共用 2px 边框的中心线周长，首尾恰好衔接一整圈。
+		int perimeter = 2 * (width + height) - 8;
+		double colorsPerPixel = (double) QUAD_DISCO_COLORS.length / perimeter;
+		int step = 1;
+		// 每 GUI 像素浮点取色；相位增大时，同一颜色沿周长向逆时针移动。
 		// 上边：左 -> 右
 		for (int i = 0; i < width; i += step) {
 			int end = Math.min(i + step, width);
 			fill(matrices, x + i, y, x + end, y + 2,
-					discoColor(colorOffset + i * QUAD_DISCO_COLORS.length / perimeter, alpha));
+					discoColor(colorOffset + i * colorsPerPixel, alpha));
 		}
 		// 右边：上 -> 下
 		for (int i = 0; i < height - 4; i += step) {
 			int end = Math.min(i + step, height - 4);
 			fill(matrices, x + width - 2, y + 2 + i, x + width, y + 2 + end,
-					discoColor(colorOffset + (width + i) * QUAD_DISCO_COLORS.length / perimeter, alpha));
+					discoColor(colorOffset + (width + i) * colorsPerPixel, alpha));
 		}
 		// 下边：右 -> 左
 		for (int i = 0; i < width; i += step) {
 			int start = Math.max(width - i - step, 0);
 			fill(matrices, x + start, y + height - 2, x + width - i, y + height,
-					discoColor(colorOffset + (width + height - 4 + i) * QUAD_DISCO_COLORS.length / perimeter, alpha));
+					discoColor(colorOffset + (width + height - 4 + i) * colorsPerPixel, alpha));
 		}
 		// 左边：下 -> 上
 		for (int i = 0; i < height - 4; i += step) {
 			int start = Math.max(height - 4 - i - step, 0);
 			fill(matrices, x, y + 2 + start, x + 2, y + 2 + height - 4 - i,
-					discoColor(colorOffset + (2 * width + height - 4 + i) * QUAD_DISCO_COLORS.length / perimeter, alpha));
+					discoColor(colorOffset + (2 * width + height - 4 + i) * colorsPerPixel, alpha));
 		}
 	}
 

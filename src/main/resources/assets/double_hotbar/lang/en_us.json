@@ -30,7 +30,7 @@
   "text.autoconfig.double_hotbar.option.quadAnimationBorderTransparency": "Animation Frame Transparency (%)",
   "text.autoconfig.double_hotbar.option.quadAnimationBorderTransparency.@Tooltip": "Transparency of the coloured frames while they move, 70 means 70% transparent",
   "text.autoconfig.double_hotbar.option.quadDiscoSelection": "Selected Slot Disco Frame",
-  "text.autoconfig.double_hotbar.option.quadDiscoSelection.@Tooltip": "Overlay an iridescent neon colour band with the same static look as the original glossy effect, rotating counter-clockwise, with beat flashes on the selected slot's highlight; works in both quad hotbar modes",
+  "text.autoconfig.double_hotbar.option.quadDiscoSelection.@Tooltip": "Overlay a continuously blended iridescent neon band rotating counter-clockwise around the selected slot; retains the original palette, beat flashes and sparkles, without the moving white glint or its trail; works in both quad hotbar modes",
   "text.autoconfig.double_hotbar.title": "Quad Hotbar Config",
   "text.autoconfig.double_hotbar.option.debugMode": "Debug Mode"
 }

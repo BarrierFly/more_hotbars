@@ -126,7 +126,7 @@
 - `quadAnimationDurationMs` – 四重快捷栏切换动画时长（毫秒），默认 `200`；设为 `0` 关闭动画。
 - `quadAnimationBorderTransparency` – 动画过程中彩色边框的透明度（%），默认 `70`，即 70% 透明。
 - `quadDiscoSelection` – 选中槽位边框的缓慢变色灯效，默认开启；关闭后只显示原版/资源包提供的高亮贴图。
-- `quadBottomColor` / `quadRightColor` / `quadTopColor` / `quadLeftColor` – 四个物品组的颜色（`0xRRGGBB` 十进制存储）。默认依次为红、黄、绿、蓝；字段丢失或非法时只恢复对应默认色，其他有效颜色长期保留。
+- `quadBottomColor` / `quadRightColor` / `quadTopColor` / `quadLeftColor` – 四个物品组的颜色（`0xRRGGBB` 十进制存储）。默认依次为红、黄、绿、蓝（`0xE0847D` / `0xC29B44` / `0x69B67B` / `0x67A6E6`，均为低饱和柔和色调且亮度接近）；字段丢失或非法时只恢复对应默认色，其他有效颜色长期保留。
 
 ---
 
@@ -258,4 +258,4 @@ Key options:
 - `quadAnimationDurationMs` – Duration of the quad hotbar switch animation in milliseconds, default `200`; set to `0` to disable it.
 - `quadAnimationBorderTransparency` – Transparency of the coloured frames while moving (%), default `70`, meaning 70% transparent.
 - `quadDiscoSelection` – Slowly colour-shifting disco frame around the selected slot, enabled by default; disable it to show only the vanilla/resource-pack highlight texture.
-- `quadBottomColor` / `quadRightColor` / `quadTopColor` / `quadLeftColor` – Colours of the four item groups (stored as decimal `0xRRGGBB`). Defaults are red, yellow, green and blue; only a missing/invalid field is reset to its own default, valid colours persist.
+- `quadBottomColor` / `quadRightColor` / `quadTopColor` / `quadLeftColor` – Colours of the four item groups (stored as decimal `0xRRGGBB`). Defaults are red, yellow, green and blue (`0xE0847D` / `0xC29B44` / `0x69B67B` / `0x67A6E6`), using muted, low-saturation tones of similar brightness; only a missing/invalid field is reset to its own default, valid colours persist.

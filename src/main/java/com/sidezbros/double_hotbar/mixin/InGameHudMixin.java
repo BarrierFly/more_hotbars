@@ -474,8 +474,8 @@ public abstract class InGameHudMixin {
 
 	/**
 	 * 在选中槽位的高亮贴图上叠加一圈虹彩霓虹色带，带节拍白闪与星点。
-	 * 静态下的色带与 e96c6e4 完全一致，只在 colorOffset 上额外叠加逆时针旋转；
-	 * 白点高光已移除。坐标与尺寸必须与当前版本的原版选中贴图完全一致
+	 * 色带以 1 GUI 像素采样并浮点连续插值，沿周长逆时针平移；
+	 * 无移动白点及拖尾。坐标与尺寸必须与当前版本的原版选中贴图完全一致
 	 * （1.21.9 为 24x23）。
 	 */
 	@Unique
@@ -488,7 +488,7 @@ public abstract class InGameHudMixin {
 		float pulse = (float) Math.pow(1.0 - (phase - beat), 4.0);
 		int alpha = 200 + Math.round(55.0f * pulse);
 
-		// e96c6e4 的静态色带底子，额外叠加 0.7 圈/拍的逆时针旋转。
+		// 周长位置按顺时针递增，正相位让整条色带逆时针平移；保留原有时间公式。
 		double colorOffset = phase * 0.25 + phase * 0.7 * QUAD_DISCO_COLORS.length;
 		drawDiscoFrame(context, x, y, width, height, colorOffset, alpha);
 		// 节拍重击时整圈压上一层白光，形成明显的闪光。
@@ -500,35 +500,37 @@ public abstract class InGameHudMixin {
 		drawDiscoSparkles(context, x, y, width, height, beat, pulse);
 	}
 
-	/** 2px 厚的平滑霓虹边框，颜色沿周长连续插值；colorOffset 控制色带位置。 */
+	/** 2px 厚的霓虹边框，沿周长每 1 GUI 像素采样并浮点连续插值。 */
 	@Unique
 	private void drawDiscoFrame(DrawContext context, int x, int y, int width, int height,
 								double colorOffset, int alpha) {
-		int perimeter = 2 * (width + height) - 4;
-		int step = 2;
+		if (width < 4 || height < 4) return;
+		int perimeter = 2 * (width + height) - 8;
+		double colorsPerPixel = (double) QUAD_DISCO_COLORS.length / perimeter;
+		int step = 1;
 		// 上边：左 -> 右
 		for (int i = 0; i < width; i += step) {
 			int end = Math.min(i + step, width);
 			context.fill(x + i, y, x + end, y + 2,
-					discoColor(colorOffset + i * QUAD_DISCO_COLORS.length / perimeter, alpha));
+					discoColor(colorOffset + i * colorsPerPixel, alpha));
 		}
 		// 右边：上 -> 下
 		for (int i = 0; i < height - 4; i += step) {
 			int end = Math.min(i + step, height - 4);
 			context.fill(x + width - 2, y + 2 + i, x + width, y + 2 + end,
-					discoColor(colorOffset + (width + i) * QUAD_DISCO_COLORS.length / perimeter, alpha));
+					discoColor(colorOffset + (width + i) * colorsPerPixel, alpha));
 		}
 		// 下边：右 -> 左
 		for (int i = 0; i < width; i += step) {
 			int start = Math.max(width - i - step, 0);
 			context.fill(x + start, y + height - 2, x + width - i, y + height,
-					discoColor(colorOffset + (width + height - 4 + i) * QUAD_DISCO_COLORS.length / perimeter, alpha));
+					discoColor(colorOffset + (width + height - 4 + i) * colorsPerPixel, alpha));
 		}
 		// 左边：下 -> 上
 		for (int i = 0; i < height - 4; i += step) {
 			int start = Math.max(height - 4 - i - step, 0);
 			context.fill(x, y + 2 + start, x + 2, y + 2 + height - 4 - i,
-					discoColor(colorOffset + (2 * width + height - 4 + i) * QUAD_DISCO_COLORS.length / perimeter, alpha));
+					discoColor(colorOffset + (2 * width + height - 4 + i) * colorsPerPixel, alpha));
 		}
 	}
 

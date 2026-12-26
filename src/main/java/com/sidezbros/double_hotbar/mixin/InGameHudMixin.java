@@ -449,7 +449,7 @@ public abstract class InGameHudMixin extends DrawableHelper {
 		fill(matrices, ix2 - 2, iy1 + 2, ix2, iy2 - 2, color);
 	}
 
-	/** 蹦迪灯效调色板：高饱和霓虹色，按节拍沿选中框平滑流动。 */
+	/** 蹦迪灯效调色板：高饱和霓虹色，按节拍在选中框上缓慢变色。 */
 	@Unique
 	private static final int[] QUAD_DISCO_COLORS = {
 			0xFF2BD6, 0x2BFFEA, 0xE7FF2B, 0xFF7A2B, 0xB72BFF, 0x2BFF5E
@@ -457,7 +457,7 @@ public abstract class InGameHudMixin extends DrawableHelper {
 
 	/**
 	 * 在选中槽位的高亮贴图上叠加一圈虹彩霓虹色带，带节拍白闪与星点。
-	 * 色带按 1 GUI 像素采样并沿周长连续插值，整体逆时针流动；
+	 * 色带按 1 GUI 像素采样并沿周长连续插值，只缓慢推进色相，不做整圈旋转；
 	 * 移动白色高光及拖尾保持移除。坐标与尺寸必须与当前版本的原版选中贴图完全一致
 	 * （1.19.4 为 24x22）。
 	 */
@@ -471,8 +471,8 @@ public abstract class InGameHudMixin extends DrawableHelper {
 		float pulse = (float) Math.pow(1.0 - (phase - beat), 4.0);
 		int alpha = 200 + Math.round(55.0f * pulse);
 
-		// 保留原来的色相推进量，并额外叠加 0.7 圈/拍的逆时针旋转。
-		double colorOffset = phase * 0.25 + phase * 0.7 * QUAD_DISCO_COLORS.length;
+		// 只保留原来的色相推进量：颜色缓慢变化，不再叠加绕周长的旋转位移。
+		double colorOffset = phase * 0.25;
 		drawDiscoFrame(matrices, x, y, width, height, colorOffset, alpha);
 		// 节拍重击时整圈压上一层白光，形成明显的闪光。
 		int flash = Math.round(100.0f * pulse);
@@ -483,7 +483,7 @@ public abstract class InGameHudMixin extends DrawableHelper {
 		drawDiscoSparkles(matrices, x, y, width, height, beat, pulse);
 	}
 
-	/** 2px 厚的平滑霓虹边框，颜色沿周长连续插值；colorOffset 控制色带位置。 */
+	/** 2px 厚的平滑霓虹边框，颜色沿周长连续插值；colorOffset 只缓慢推进色相。 */
 	@Unique
 	private void drawDiscoFrame(MatrixStack matrices, int x, int y, int width, int height,
 								double colorOffset, int alpha) {
@@ -492,7 +492,7 @@ public abstract class InGameHudMixin extends DrawableHelper {
 		int perimeter = 2 * (width + height) - 8;
 		double colorsPerPixel = (double) QUAD_DISCO_COLORS.length / perimeter;
 		int step = 1;
-		// 每 GUI 像素浮点取色；相位增大时，同一颜色沿周长向逆时针移动。
+		// 每 GUI 像素浮点取色；颜色随时间缓慢过渡，不叠加整圈旋转。
 		// 上边：左 -> 右
 		for (int i = 0; i < width; i += step) {
 			int end = Math.min(i + step, width);
